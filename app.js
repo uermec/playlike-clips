@@ -1,5 +1,6 @@
-import { AudioEngine } from "./audio.js?v=2.1";
-import { loadQueue, saveQueue, newQueue, windowFor, transcriptWindows, revealCount, readFlags, writeFlags } from "./feed-state.js?v=2.1";
+import { AudioEngine } from "./audio.js?v=3";
+import { loadQueue, saveQueue, newQueue, windowFor, transcriptWindows, revealCount, readFlags, writeFlags } from "./feed-state.js?v=3";
+import { posterFor, paletteFor, IDENTITY_WIDTH, IDENTITY_HEIGHT } from "./posters.js?v=3";
 
 export const AUDIO_BASE = "https://uermec.github.io/playlike-clips/clips/";
 const ICONS = {
@@ -36,6 +37,7 @@ export class FeedPlayer {
     this.loop = flag(this.storage, "playlike.loop");
     this.hintSeen = flag(this.storage, "playlike.swipeHintSeen");
     this.cards = new Map(); this.position = -1; this.activeCard = null;
+    this.posterCache = new Map();
     this.frame = 0; this.scrollFrame = 0; this.advanceTimer = 0;
     this.scrollUnlockUntil = 0;
     this.reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -102,6 +104,7 @@ export class FeedPlayer {
     for (const [index, card] of this.cards) {
       if (index < window.start || index > window.end) {
         if (card.audio) this.engine.release(card.audio);
+        card.posterObserver?.disconnect();
         clearTimeout(card.enterTimer); card.section.remove(); this.cards.delete(index);
       }
     }
@@ -147,6 +150,14 @@ export class FeedPlayer {
     section.querySelector(".category").textContent = clip.category;
     section.querySelector(".format").textContent = clip.formatLabel;
     section.querySelector(".position").textContent = `${index + 1} / ${this.ids.length}`;
+    const palette = paletteFor(clip);
+    section.style.setProperty("--poster-a", palette.backgroundA);
+    section.style.setProperty("--poster-b", palette.backgroundB);
+    section.style.setProperty("--poster-ink", palette.ink);
+    section.style.setProperty("--poster-accent", palette.accent);
+    if (!this.posterCache.has(clip.id)) this.posterCache.set(clip.id, posterFor(clip));
+    // The pure generator emits only local SVG markup; clip text is XML-escaped.
+    section.querySelector(".clip-background").innerHTML = this.posterCache.get(clip.id);
     const audio = document.createElement("audio"); audio.preload = "none";
     audio.crossOrigin = "anonymous"; audio.setAttribute("playsinline", ""); audio.src = audioURL(clip.src);
     section.append(audio);
@@ -154,6 +165,7 @@ export class FeedPlayer {
       clip, index, section, audio, label,
       panel: section.querySelector(".transcript"), play: section.querySelector(".play-surface"),
       status: section.querySelector(".status"), time: section.querySelector(".time"), seek: section.querySelector(".seek"),
+      title: section.querySelector(".clip-title"), identity: section.querySelector(".poster-identity"),
       lines: [], windows: [], count: -1, revealAll: false, lastTime: 0,
       userScrollUntil: 0, lastTouchY: null, lastClock: "", enterTimer: 0
     };
@@ -163,6 +175,10 @@ export class FeedPlayer {
       card.panel.firstElementChild.append(line); card.lines.push(line);
     }
     card.panel.hidden = card.lines.length === 0;
+    // Respond only to layout changes, not playback frames. The same generated
+    // poster is cached; only its protected identity anchor follows the scrim.
+    card.posterObserver = new ResizeObserver(() => this.layoutPoster(card));
+    card.posterObserver.observe(card.title);
     this.bindTranscript(card); this.updateFlags(card);
     section.querySelector(".loop-control").setAttribute("aria-pressed", String(this.loop));
     section.querySelector(".swipe-hint").hidden = this.hintSeen;
@@ -195,6 +211,29 @@ export class FeedPlayer {
       audio.currentTime = target; this.updatePlayback(card, true);
     });
     return card;
+  }
+
+  layoutPoster(card) {
+    if (!card.identity || !card.section.isConnected) return;
+    const box = card.section.getBoundingClientRect();
+    const title = card.title.getBoundingClientRect();
+    const heading = card.title.querySelector(".format").getBoundingClientRect();
+    const hint = card.title.querySelector(".swipe-hint");
+    const hintHeight = hint.hidden ? 0 : hint.getBoundingClientRect().height + 8;
+    const sx = box.width / 390, sy = box.height / 844;
+    if (!sx || !sy) return;
+    const bottom = title.bottom - box.top - 12 - hintHeight;
+    const top = heading.bottom - box.top + 12;
+    const scale = Math.min(1, Math.max(.25, (bottom - top) / (IDENTITY_HEIGHT * sx)));
+    const x = (390 - IDENTITY_WIDTH * scale) / 2;
+    const y = (bottom - IDENTITY_HEIGHT * sx * scale) / sy;
+    const identityTop = y * sy;
+    const artGap = identityTop - top;
+    card.section.style.setProperty("--play-y", `${(top + identityTop) / 2}px`);
+    card.section.classList.toggle("poster-tight", artGap < 40);
+    // Counteract vertical stretching so each 24-grid glyph keeps its proportions.
+    card.identity.setAttribute("transform", `translate(${x.toFixed(3)} ${y.toFixed(3)}) scale(${scale.toFixed(4)} ${(scale * sx / sy).toFixed(4)})`);
+    card.identity.setAttribute("data-positioned", "true");
   }
 
   bindTranscript(card) {
@@ -301,7 +340,10 @@ export class FeedPlayer {
     const card = this.cards.get(index); this.activeCard = card; this.resetTranscript(card);
     try { card.audio.currentTime = 0; } catch { /* Metadata may still be loading. */ }
     card.section.classList.add("is-active", "is-entering"); clearTimeout(card.enterTimer);
-    card.enterTimer = setTimeout(() => card.section.classList.remove("is-entering"), 450);
+    card.enterTimer = setTimeout(() => {
+      card.section.classList.remove("is-entering");
+      this.layoutPoster(card);
+    }, 450);
     this.announcement.textContent = card.label;
     this.engine.activate(card.audio, {
       blocked: visible => { card.section.querySelector(".sound-hint").hidden = !visible; },
@@ -381,6 +423,7 @@ export class FeedPlayer {
       this.cancelAdvance(); cancelAnimationFrame(this.frame);
       for (const card of this.cards.values()) {
         if (card.audio) this.engine.release(card.audio);
+        card.posterObserver?.disconnect();
         clearTimeout(card.enterTimer); card.section.remove();
       }
       this.cards.clear(); this.queue = newQueue(this.storage, this.ids); this.position = -1;
@@ -393,7 +436,7 @@ export class FeedPlayer {
     this.resize.disconnect(); document.removeEventListener("visibilitychange", this.visibility);
     window.removeEventListener("pageshow", this.visibility);
     this.feed.removeEventListener("scroll", this.onScroll);
-    this.cards.forEach(card => { clearTimeout(card.enterTimer); if (card.audio) this.engine.release(card.audio); });
+    this.cards.forEach(card => { clearTimeout(card.enterTimer); card.posterObserver?.disconnect(); if (card.audio) this.engine.release(card.audio); });
     this.cards.clear(); this.engine.destroy();
   }
 }
@@ -401,7 +444,7 @@ export class FeedPlayer {
 async function boot() {
   const app = document.getElementById("app");
   try {
-    const response = await fetch("./clips.json?v=2.1");
+    const response = await fetch("./clips.json?v=3");
     if (!response.ok) throw new Error(`Manifest request failed (${response.status})`);
     const { clips } = await response.json();
     if (!Array.isArray(clips) || clips.length !== 999 || new Set(clips.map(clip => clip.id)).size !== 999) throw new Error("Expected 999 unique clips");
