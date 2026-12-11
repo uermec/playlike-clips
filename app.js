@@ -1,423 +1,416 @@
+import { AudioEngine } from "./audio.js?v=2.1";
+import { loadQueue, saveQueue, newQueue, windowFor, transcriptWindows, revealCount, readFlags, writeFlags } from "./feed-state.js?v=2.1";
+
 export const AUDIO_BASE = "https://uermec.github.io/playlike-clips/clips/";
-
-const KEYS = { soundOff: "playlike.soundOff", unlocked: "playlike.audioUnlocked" };
-const GESTURES = ["pointerdown", "touchstart", "touchend", "click", "keydown", "wheel", "scroll"];
-
-function localStore(windowRef) {
-  try { return windowRef.localStorage; } catch { return null; }
-}
-function readFlag(storage, key) {
-  try { return storage?.getItem(key) === "true"; } catch { return false; }
-}
-function writeFlag(storage, key, value) {
-  try { storage?.setItem(key, String(value)); } catch { /* Playback also works without storage. */ }
-}
-
-// One engine for the player, one lazy AudioContext, one shared GainNode.
-// Stage 1 mounts only one real audio element. No duration or timing is invented.
-export class AudioEngine {
-  constructor(audio, ui = {}, env = {}) {
-    this.audio = audio;
-    this.ui = { blocked() {}, state() {}, sound() {}, error() {}, ...ui };
-    this.doc = env.document ?? globalThis.document;
-    this.win = env.window ?? globalThis.window;
-    this.storage = env.storage === undefined ? localStore(this.win) : env.storage;
-    this.setTimer = env.setTimeout ?? globalThis.setTimeout.bind(globalThis);
-    this.clearTimer = env.clearTimeout ?? globalThis.clearTimeout.bind(globalThis);
-    this.now = env.now ?? (() => Date.now());
-    this.contextFactory = env.contextFactory ?? (() => {
-      const Context = this.win.AudioContext || this.win.webkitAudioContext;
-      return Context ? new Context() : null;
-    });
-    this.id = env.clipId ?? "unknown";
-    this.context = null;
-    this.source = null;
-    this.gain = null;
-    this.contextCreated = false;
-    this.soundOff = readFlag(this.storage, KEYS.soundOff);
-    this.audioUnlocked = readFlag(this.storage, KEYS.unlocked);
-    // A saved flag never substitutes for this document's real play() result.
-    this.gestureReceived = false;
-    this.blocked = false;
-    this.failed = false;
-    this.disposed = false;
-    this.attempt = 0;
-    this.checkTimer = null;
-    this.resumeWhenVisible = false;
-    this.unlockEvent = null;
-    this.unlockControl = null;
-    this.unlockAt = 0;
-    this.listeners = [];
-    this.audio.muted = this.soundOff;
-    this.ui.sound(this.soundOff);
-    this.handleGesture = event => {
-      this.unlockEvent = event;
-      // State rendering can replace the span/SVG under the pointer before click.
-      // Retain its stable button so the same tap does not immediately pause.
-      this.unlockControl = event.target?.closest?.("button") ?? null;
-      this.unlockAt = this.now();
-      this.recordGesture();
-      // Both calls happen inside the gesture; never await resume() before play().
-      this.play();
-    };
-    this.listen(this.audio, "play", () => {
-      for (const other of this.doc.querySelectorAll("audio")) {
-        if (other !== this.audio) other.pause();
-      }
-    });
-    this.listen(this.audio, "playing", () => {
-      if (!this.blocked && (this.soundOff || !this.context || this.context.state === "running")) {
-        this.ui.state("playing");
-      }
-    });
-    this.listen(this.audio, "pause", () => {
-      if (!this.failed && !this.audio.ended) this.ui.state(this.blocked ? "blocked" : "paused");
-    });
-    this.listen(this.audio, "ended", () => {
-      this.cancelAttempt();
-      this.ui.state("ended");
-      // Auto-advance and loop belong to Stage 2's queue; Stage 1 offers replay.
-    });
-    this.listen(this.audio, "error", () => this.fail(this.audio.error));
-    this.listen(this.doc, "visibilitychange", () => {
-      if (this.doc.visibilityState === "hidden") this.suspendForPage();
-      else this.resumeForPage();
-    });
-    this.listen(this.win, "pagehide", () => this.suspendForPage());
-    this.listen(this.win, "pageshow", () => {
-      if (this.doc.visibilityState !== "hidden") this.resumeForPage();
-    });
-  }
-
-  listen(target, type, handler) {
-    target.addEventListener(type, handler);
-    this.listeners.push(() => target.removeEventListener(type, handler));
-  }
-
-  cancelAttempt() {
-    this.attempt += 1;
-    if (this.checkTimer !== null) this.clearTimer(this.checkTimer);
-    this.checkTimer = null;
-  }
-
-  ensureGraph() {
-    if (!this.contextCreated) {
-      this.contextCreated = true;
-      this.context = this.contextFactory();
-    }
-    if (!this.context) return; // Older browsers can still use direct HTML audio.
-    if (this.source) return;
-    // A suspended Web Audio graph can stall even intentionally muted media.
-    // On a saved-muted open, use muted HTML audio until a gesture can unlock
-    // the graph. Unmuting calls this again and connects before audible play().
-    if (this.soundOff && this.context.state !== "running") return;
-    this.gain = this.context.createGain();
-    this.source = this.context.createMediaElementSource(this.audio);
-    this.source.connect(this.gain);
-    this.gain.connect(this.context.destination);
-  }
-
-  showBlocked() {
-    if (this.disposed || this.failed || this.soundOff || this.doc.visibilityState === "hidden") return;
-    if (this.gestureReceived) {
-      // Never restore the hint in this session. Keep the element and Play control
-      // in agreement so one subsequent activation really retries playback.
-      this.audio.pause();
-      this.ui.state("paused");
-      return;
-    }
-    this.blocked = true;
-    this.ui.blocked(true);
-    this.ui.state("blocked");
-    this.armGestureListeners();
-  }
-
-  armGestureListeners() {
-    for (const event of GESTURES) {
-      this.doc.addEventListener(event, this.handleGesture, { capture: true, passive: true });
-    }
-  }
-
-  removeGestureListeners() {
-    for (const event of GESTURES) this.doc.removeEventListener(event, this.handleGesture, true);
-  }
-
-  recordGesture() {
-    this.gestureReceived = true;
-    this.audioUnlocked = true;
-    writeFlag(this.storage, KEYS.unlocked, true);
-    this.removeGestureListeners();
-    this.blocked = false;
-    this.ui.blocked(false);
-  }
-
-  consumeUnlockActivation(event) {
-    if (!event || !this.unlockEvent) return false;
-    const sameEvent = event === this.unlockEvent;
-    const pairedClick = event.type === "click" &&
-      ["pointerdown", "touchstart", "touchend"].includes(this.unlockEvent.type) &&
-      this.now() - this.unlockAt < 1000 &&
-      (event.target === this.unlockEvent.target ||
-        (this.unlockControl && event.currentTarget === this.unlockControl) ||
-        event.currentTarget?.contains?.(this.unlockEvent.target));
-    if (!sameEvent && !pairedClick) return false;
-    this.unlockEvent = null;
-    this.unlockControl = null;
-    return true;
-  }
-
-  play() {
-    if (this.disposed || this.failed || this.doc.visibilityState === "hidden") return Promise.resolve();
-    this.cancelAttempt();
-    const token = this.attempt;
-    const active = () => !this.disposed && !this.failed && token === this.attempt;
-    this.audio.muted = this.soundOff;
-    this.ui.state("starting");
-    try { this.ensureGraph(); } catch (error) { this.fail(error); return Promise.resolve(); }
-
-    // resume() may remain pending until a user gesture. Do not block play() on it.
-    let resumePending = false;
-    if (this.context && this.context.state !== "running") {
-      try {
-        resumePending = true;
-        Promise.resolve(this.context.resume()).then(() => {
-          resumePending = false;
-          if (active() && this.context.state !== "running") this.showBlocked();
-        }, () => {
-          resumePending = false;
-          if (active()) this.showBlocked();
-        });
-      } catch { resumePending = false; this.showBlocked(); }
-    }
-
-    const startedAt = this.audio.currentTime;
-    let promise;
-    try { promise = this.audio.play(); } catch (error) { promise = Promise.reject(error); }
-    return Promise.resolve(promise).then(() => {
-      if (!active()) return;
-      if (this.context && this.context.state !== "running" && (!this.gestureReceived || !resumePending)) {
-        this.showBlocked();
-      }
-      // Low Power Mode can resolve play() without starting the media clock.
-      // This detects lack of progress, not audibility: the browser cannot measure
-      // speaker output, the device volume, or an incorrectly configured CORS host.
-      this.checkTimer = this.setTimer(() => {
-        this.checkTimer = null;
-        if (!active() || this.audio.ended) return;
-        if (this.audio.paused || this.audio.currentTime <= startedAt) {
-          this.showBlocked();
-          if (this.gestureReceived || this.soundOff) this.pause();
-        } else if (!this.context || this.context.state === "running" || this.soundOff) {
-          this.audioUnlocked = true;
-          if (!this.blocked) this.ui.state("playing");
-        } else this.showBlocked();
-      }, 400);
-    }, error => {
-      if (!active() || error?.name === "AbortError") return;
-      if (error?.name === "NotAllowedError") {
-        // Normal browser autoplay policy; deliberately not a console error.
-        this.showBlocked();
-        // Some browsers restrict even muted audio-only autoplay. Retry on the
-        // first gesture without showing a sound hint or overriding saved mute.
-        if (this.soundOff && !this.gestureReceived) this.armGestureListeners();
-        if (this.gestureReceived || this.soundOff) this.ui.state("paused");
-      } else this.fail(error);
-    }).catch(error => { if (active()) this.fail(error); });
-  }
-
-  pause() {
-    this.cancelAttempt();
-    this.audio.pause();
-    if (!this.failed) this.ui.state("paused");
-  }
-
-  togglePlayback(event) {
-    if (this.consumeUnlockActivation(event)) return;
-    this.recordGesture();
-    if (this.audio.paused || this.audio.ended) {
-      if (this.audio.ended) this.audio.currentTime = 0;
-      this.play();
-    } else this.pause();
-  }
-
-  toggleSound() {
-    const wasBlocked = this.blocked;
-    this.recordGesture();
-    this.soundOff = !this.soundOff;
-    this.audio.muted = this.soundOff;
-    writeFlag(this.storage, KEYS.soundOff, this.soundOff);
-    this.ui.sound(this.soundOff);
-    if (!this.audio.paused || wasBlocked) this.play();
-  }
-
-  suspendForPage() {
-    // visibilitychange and pagehide often both fire; preserve the first snapshot.
-    this.resumeWhenVisible ||= !this.audio.paused && !this.audio.ended && !this.failed;
-    this.pause();
-  }
-
-  resumeForPage() {
-    const shouldResume = this.resumeWhenVisible && this.audioUnlocked && !this.failed;
-    this.resumeWhenVisible = false;
-    if (shouldResume) this.play();
-  }
-
-  fail(error) {
-    if (this.failed || this.disposed) return;
-    this.failed = true;
-    this.cancelAttempt();
-    this.removeGestureListeners();
-    this.blocked = false;
-    this.ui.blocked(false);
-    this.audio.pause();
-    console.error(`Clip unavailable: ${this.id}`, error);
-    this.ui.state("unavailable");
-    this.ui.error(error);
-  }
-
-  destroy() {
-    this.disposed = true;
-    this.cancelAttempt();
-    this.removeGestureListeners();
-    this.listeners.forEach(remove => remove());
-    this.audio.pause();
-    this.audio.removeAttribute("src");
-    this.audio.load();
-    this.source?.disconnect();
-    this.gain?.disconnect();
-    if (this.context && this.context.state !== "closed") {
-      Promise.resolve(this.context.close()).catch(() => {});
-    }
-  }
-}
-
-const SPEAKER = '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>';
-const MUTED = '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m16 9 6 6m0-6-6 6"/>';
-const PLAY = '<path d="m9 5 11 7-11 7V5Z"/>';
-const PAUSE = '<path d="M8 5v14M16 5v14"/>';
-const REPLAY = '<path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/>';
-const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg>`;
-
-function clock(seconds) {
-  const whole = Math.max(0, Math.floor(seconds));
+const ICONS = {
+  speaker: '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
+  muted: '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m16 9 6 6m0-6-6 6"/>',
+  play: '<path d="m9 5 11 7-11 7V5Z"/>',
+  heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/>',
+  save: '<path d="M6 3h12v18l-6-4-6 4V3Z"/>',
+  loop: '<path d="m17 2 4 4-4 4M3 11V8a2 2 0 0 1 2-2h16M7 22l-4-4 4-4m14-1v3a2 2 0 0 1-2 2H3"/>',
+  up: '<path d="m5 15 7-7 7 7"/>'
+};
+const icon = name => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+const clock = value => {
+  const whole = Math.max(0, Math.floor(value));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+};
+function storageFor(win) { try { return win.localStorage; } catch { return null; } }
+function flag(storage, key) { try { return storage?.getItem(key) === "true"; } catch { return false; } }
+function setFlag(storage, key, value) { try { storage?.setItem(key, String(value)); } catch { /* Session state still works. */ } }
+export function audioURL(src) {
+  if (!/^[0-9]{2}-[a-z0-9-]+\/[a-z]+_[0-9]{3}_[a-z_]+\.mp3$/.test(src)) throw new Error("Invalid relative audio path in manifest");
+  return new URL(src, AUDIO_BASE).href;
 }
 
-export function audioURL(src) {
-  // The supplied list uses ./clips/; the generator strips that prefix once.
-  // Every runtime audio URL comes only from this single constant plus a safe path.
-  if (!/^[0-9]{2}-[a-z0-9-]+\/[a-z]+_[0-9]{3}_[a-z_]+\.mp3$/.test(src)) {
-    throw new Error("Invalid relative audio path in manifest");
+export class FeedPlayer {
+  constructor(app, clips) {
+    this.app = app; this.clips = clips;
+    this.byId = new Map(clips.map(clip => [clip.id, clip]));
+    this.ids = clips.map(clip => clip.id);
+    this.storage = storageFor(window);
+    this.queue = loadQueue(this.storage, this.ids);
+    this.likes = readFlags(this.storage, "playlike.likes", this.ids);
+    this.saves = readFlags(this.storage, "playlike.saves", this.ids);
+    this.loop = flag(this.storage, "playlike.loop");
+    this.hintSeen = flag(this.storage, "playlike.swipeHintSeen");
+    this.cards = new Map(); this.position = -1; this.activeCard = null;
+    this.frame = 0; this.scrollFrame = 0; this.advanceTimer = 0;
+    this.scrollUnlockUntil = 0;
+    this.reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    this.engine = new AudioEngine(null, {}, {
+      storage: this.storage,
+      ignoreGesture: event => event.type === "scroll" && Date.now() < this.scrollUnlockUntil
+    });
+    this.app.innerHTML = `
+      <div class="phone-shell"><div class="phone-island" aria-hidden="true"></div>
+        <div id="feed" class="feed" tabindex="0" role="region" aria-label="Audio clips" aria-describedby="keyboard-help">
+          <div class="spacer before" aria-hidden="true"></div><div class="spacer after" aria-hidden="true"></div>
+        </div>
+      </div>
+      <p id="keyboard-help" class="sr-only">Swipe up for next, down for previous. Up and Down or Page Up and Page Down move between clips. Space plays or pauses. M mutes, L likes, S saves. The transcript scrolls separately. Its End key reveals the remaining lines. The bottom progress slider seeks.</p>
+      <p class="sr-only clip-announcement" aria-live="polite" aria-atomic="true"></p>`;
+    this.feed = this.app.querySelector(".feed");
+    this.before = this.feed.querySelector(".before"); this.after = this.feed.querySelector(".after");
+    this.announcement = this.app.querySelector(".clip-announcement");
+    this.height = this.feed.clientHeight || window.innerHeight;
+    this.feed.style.setProperty("--card-height", `${this.height}px`);
+    this.onScroll = () => {
+      if (this.scrollFrame) return;
+      this.scrollFrame = requestAnimationFrame(() => {
+        this.scrollFrame = 0;
+        const index = Math.max(0, Math.min(this.ids.length, Math.round(this.feed.scrollTop / this.height)));
+        if (index !== this.position) this.select(index);
+      });
+    };
+    this.feed.addEventListener("scroll", this.onScroll, { passive: true });
+    this.feed.addEventListener("keydown", event => this.keydown(event));
+    this.resize = new ResizeObserver(() => {
+      const height = this.feed.clientHeight;
+      if (!height || Math.abs(height - this.height) < 1) return;
+      this.height = height;
+      this.feed.style.setProperty("--card-height", `${height}px`);
+      this.renderWindow(this.position);
+      this.scrollWithoutUnlock(this.feed, { top: this.position * height, behavior: "instant" });
+    });
+    this.resize.observe(this.feed);
+    this.visibility = () => {
+      if (document.visibilityState === "hidden") this.cancelAdvance();
+      else if (this.activeCard && this.engine.failed) this.scheduleAdvance(this.activeCard, true);
+      else if (this.activeCard?.audio.ended) this.scheduleAdvance(this.activeCard);
+    };
+    document.addEventListener("visibilitychange", this.visibility);
+    window.addEventListener("pageshow", this.visibility);
+    this.select(this.queue.position, true);
+    this.scrollWithoutUnlock(this.feed, { top: this.position * this.height, behavior: "instant" });
+    this.feed.focus({ preventScroll: true });
+    this.app.setAttribute("aria-busy", "false");
   }
-  return new URL(src, AUDIO_BASE).href;
+
+  scrollWithoutUnlock(target, options) {
+    // Restoring the queue or following transcript lines is not a user gesture.
+    // Pointer, wheel, touch and keyboard events still unlock immediately.
+    this.scrollUnlockUntil = Date.now() + 1000;
+    target.scrollTo(options);
+  }
+
+  renderWindow(position) {
+    const window = windowFor(position, this.ids.length);
+    // Release outgoing buffers before adding neighbours; at most three audio
+    // elements/requests exist, including during rapid trackpad scrolling.
+    for (const [index, card] of this.cards) {
+      if (index < window.start || index > window.end) {
+        if (card.audio) this.engine.release(card.audio);
+        clearTimeout(card.enterTimer); card.section.remove(); this.cards.delete(index);
+      }
+    }
+    this.before.style.height = `${window.before * this.height}px`;
+    this.after.style.height = `${window.after * this.height}px`;
+    for (let index = window.start; index <= window.end; index++) {
+      if (!this.cards.has(index)) {
+        const card = index === this.ids.length ? this.createEnd() : this.createCard(index);
+        this.cards.set(index, card);
+        const next = [...this.cards.keys()].filter(key => key > index).sort((a, b) => a - b)[0];
+        this.feed.insertBefore(card.section, this.cards.get(next)?.section ?? this.after);
+      }
+      const card = this.cards.get(index);
+      if (card.audio) card.audio.preload = index === position || index === position + 1 ? "auto" : "none";
+      card.section.inert = index !== position;
+      card.section.setAttribute("aria-hidden", String(index !== position));
+    }
+  }
+
+  createCard(index) {
+    const clip = this.byId.get(this.queue.order[index]);
+    const section = document.createElement("section"); section.className = "clip";
+    section.setAttribute("role", "group"); section.setAttribute("aria-roledescription", "clip");
+    const label = `${index + 1} of ${this.ids.length}, ${clip.category}, ${clip.formatLabel}`;
+    section.setAttribute("aria-label", label); section.dataset.clipId = clip.id;
+    // Fixed UI markup only. All manifest text enters the DOM through textContent.
+    section.innerHTML = `
+      <div class="clip-background" aria-hidden="true"></div>
+      <button class="play-surface" type="button" aria-label="Pause clip" aria-pressed="false"><span class="play-indicator">${icon("play")}<span>Play</span></span></button>
+      <div class="clip-top"><p class="category"></p><span class="position"></span></div>
+      <div class="clip-title"><h1 class="format"></h1><p class="swipe-hint" aria-hidden="true">${icon("up")}<span>Swipe up</span></p></div>
+      <div class="transcript" tabindex="0" role="region" aria-label="Transcript" aria-live="off" hidden><div class="transcript-lines"></div></div>
+      <div class="clip-footer">
+        <p class="sound-hint" hidden>${icon("speaker")}<span>Tap for sound</span></p>
+        <div class="playback-meta"><span class="status"></span><span class="time" hidden></span><button class="loop-control" type="button" aria-label="Loop clip" aria-pressed="false" title="Loop clip">${icon("loop")}</button></div>
+        <div class="controls">
+          <button class="control sound" type="button" aria-label="Mute sound" aria-pressed="false">${icon("speaker")}</button>
+          <button class="control like" type="button" aria-label="Like clip" aria-pressed="false">${icon("heart")}</button>
+          <button class="control save" type="button" aria-label="Save clip" aria-pressed="false">${icon("save")}</button>
+        </div>
+      </div>
+      <input class="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="Seek in clip" disabled>`;
+    section.querySelector(".category").textContent = clip.category;
+    section.querySelector(".format").textContent = clip.formatLabel;
+    section.querySelector(".position").textContent = `${index + 1} / ${this.ids.length}`;
+    const audio = document.createElement("audio"); audio.preload = "none";
+    audio.crossOrigin = "anonymous"; audio.setAttribute("playsinline", ""); audio.src = audioURL(clip.src);
+    section.append(audio);
+    const card = {
+      clip, index, section, audio, label,
+      panel: section.querySelector(".transcript"), play: section.querySelector(".play-surface"),
+      status: section.querySelector(".status"), time: section.querySelector(".time"), seek: section.querySelector(".seek"),
+      lines: [], windows: [], count: -1, revealAll: false, lastTime: 0,
+      userScrollUntil: 0, lastTouchY: null, lastClock: "", enterTimer: 0
+    };
+    for (const text of clip.transcriptLines ?? []) {
+      const line = document.createElement("p"); line.className = "line is-pending";
+      line.textContent = text; line.setAttribute("aria-hidden", "true");
+      card.panel.firstElementChild.append(line); card.lines.push(line);
+    }
+    card.panel.hidden = card.lines.length === 0;
+    this.bindTranscript(card); this.updateFlags(card);
+    section.querySelector(".loop-control").setAttribute("aria-pressed", String(this.loop));
+    section.querySelector(".swipe-hint").hidden = this.hintSeen;
+    card.play.addEventListener("click", event => { if (this.activeCard === card) this.engine.togglePlayback(event); });
+    section.querySelector(".sound").addEventListener("click", () => { if (this.activeCard === card) this.engine.toggleSound(); });
+    section.querySelector(".like").addEventListener("click", () => this.toggleFlag("likes", card));
+    section.querySelector(".save").addEventListener("click", () => this.toggleFlag("saves", card));
+    section.querySelector(".loop-control").addEventListener("click", () => {
+      this.loop = !this.loop; setFlag(this.storage, "playlike.loop", this.loop);
+      for (const mounted of this.cards.values()) mounted.section.querySelector(".loop-control")?.setAttribute("aria-pressed", String(this.loop));
+    });
+    const metadata = () => {
+      card.windows = transcriptWindows(clip.transcriptLines ?? [], audio.duration);
+      card.seek.disabled = !Number.isFinite(audio.duration) || audio.duration <= 0;
+      if (this.activeCard === card) this.updatePlayback(card, true);
+    };
+    audio.addEventListener("loadedmetadata", metadata); audio.addEventListener("durationchange", metadata);
+    audio.addEventListener("timeupdate", () => { if (this.activeCard === card) this.updatePlayback(card); });
+    audio.addEventListener("seeking", () => {
+      if (audio.currentTime < card.lastTime - .02) this.resetTranscript(card);
+      if (this.activeCard === card) this.updatePlayback(card, true);
+    });
+    audio.addEventListener("error", () => {
+      if (this.activeCard !== card) { card.status.textContent = "Clip unavailable"; console.error(`Clip unavailable: ${clip.id}`, audio.error); }
+    });
+    card.seek.addEventListener("input", () => {
+      if (this.activeCard !== card || !Number.isFinite(audio.duration)) return;
+      const target = Number(card.seek.value) / 1000 * audio.duration;
+      if (target < audio.currentTime) this.resetTranscript(card);
+      audio.currentTime = target; this.updatePlayback(card, true);
+    });
+    return card;
+  }
+
+  bindTranscript(card) {
+    const panel = card.panel;
+    const atEnd = () => panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 3;
+    const canScroll = delta => delta > 0 ? !atEnd() : panel.scrollTop > 0;
+    const revealRemaining = () => { if (!card.revealAll) { card.revealAll = true; this.updateTranscript(card, true, false); } };
+    panel.addEventListener("pointerdown", () => { card.userScrollUntil = Date.now() + 1500; }, { passive: true });
+    panel.addEventListener("pointermove", event => {
+      if (event.buttons) card.userScrollUntil = Date.now() + 1500;
+    }, { passive: true });
+    panel.addEventListener("wheel", event => {
+      card.userScrollUntil = Date.now() + 1500;
+      if (canScroll(event.deltaY)) event.stopPropagation();
+      else if (event.deltaY > 0) { revealRemaining(); event.stopPropagation(); }
+    }, { passive: true });
+    panel.addEventListener("touchstart", event => {
+      card.lastTouchY = event.touches[0]?.clientY ?? null; card.userScrollUntil = Date.now() + 1500;
+    }, { passive: true });
+    panel.addEventListener("touchmove", event => {
+      const y = event.touches[0]?.clientY;
+      if (y === undefined || card.lastTouchY === null) return;
+      const delta = card.lastTouchY - y; card.lastTouchY = y; card.userScrollUntil = Date.now() + 1500;
+      if (canScroll(delta)) event.stopPropagation();
+      else if (delta > 0) { revealRemaining(); event.stopPropagation(); }
+    }, { passive: true });
+    panel.addEventListener("scroll", () => { if (Date.now() <= card.userScrollUntil && atEnd()) revealRemaining(); }, { passive: true });
+    panel.addEventListener("keydown", event => {
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(event.key)) {
+        card.userScrollUntil = Date.now() + 1500; event.stopPropagation();
+        if (event.key === "End" || (["ArrowDown", "PageDown"].includes(event.key) && atEnd())) revealRemaining();
+      }
+    });
+  }
+
+  resetTranscript(card) {
+    card.revealAll = false; card.count = -1; card.userScrollUntil = 0; card.lastTime = 0;
+    this.scrollWithoutUnlock(card.panel, { top: 0, behavior: "instant" });
+  }
+  updateTranscript(card, force = false, autoScroll = true) {
+    // The reveal is proportional to character count, it is not a caption track,
+    // and it will drift from the voice whenever a sentence is spoken faster or
+    // slower than its share of characters. Only real media duration is used.
+    const count = card.revealAll ? card.lines.length : revealCount(card.windows, card.audio.currentTime);
+    if (!force && count === card.count) return;
+    card.count = count;
+    card.lines.forEach((line, index) => {
+      const shown = index < count;
+      line.classList.toggle("is-revealed", shown); line.classList.toggle("is-pending", !shown);
+      line.setAttribute("aria-hidden", String(!shown));
+    });
+    if (autoScroll && !card.revealAll && Date.now() > card.userScrollUntil && count > 0) {
+      const newest = card.lines[count - 1], panelRect = card.panel.getBoundingClientRect(), lineRect = newest.getBoundingClientRect();
+      if (lineRect.bottom > panelRect.bottom - 20 || lineRect.top < panelRect.top) {
+        this.scrollWithoutUnlock(card.panel, { top: Math.max(0, card.panel.scrollTop + lineRect.bottom - panelRect.bottom + 20), behavior: this.reduceMotion.matches ? "instant" : "smooth" });
+      }
+    }
+  }
+  updatePlayback(card, force = false) {
+    const { audio } = card;
+    if (audio.currentTime < card.lastTime - .02) this.resetTranscript(card);
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      const fraction = Math.max(0, Math.min(1, audio.currentTime / audio.duration));
+      card.seek.value = String(Math.round(fraction * 1000));
+      card.seek.style.setProperty("--progress", `${fraction * 100}%`);
+      const time = `${clock(audio.currentTime)} / ${clock(audio.duration)}`;
+      if (time !== card.lastClock) {
+        card.time.textContent = time; card.time.hidden = false;
+        card.seek.setAttribute("aria-valuetext", `${clock(audio.currentTime)} of ${clock(audio.duration)}`); card.lastClock = time;
+      }
+    }
+    this.updateTranscript(card, force); card.lastTime = audio.currentTime;
+  }
+  startProgress() {
+    cancelAnimationFrame(this.frame);
+    const tick = () => {
+      const card = this.activeCard;
+      if (!card || card.audio.paused || card.audio.ended) { this.frame = 0; return; }
+      // The only continuous frame work is progress and transcript reveal.
+      this.updatePlayback(card); this.frame = requestAnimationFrame(tick);
+    };
+    this.frame = requestAnimationFrame(tick);
+  }
+
+  select(index, initial = false) {
+    index = Math.max(0, Math.min(this.ids.length, index));
+    if (!initial && index === this.position) return;
+    this.cancelAdvance(); cancelAnimationFrame(this.frame);
+    const previous = this.activeCard;
+    if (previous) {
+      previous.section.classList.remove("is-active", "is-entering"); this.resetTranscript(previous);
+      if (previous.section.contains(document.activeElement)) this.feed.focus({ preventScroll: true });
+    }
+    this.engine.deactivate(); this.activeCard = null;
+    if (!initial && index > this.position && !this.hintSeen) {
+      this.hintSeen = true; setFlag(this.storage, "playlike.swipeHintSeen", true);
+    }
+    this.position = index; this.queue.position = index; saveQueue(this.storage, this.queue);
+    this.renderWindow(index);
+    for (const mounted of this.cards.values()) {
+      const hint = mounted.section.querySelector(".swipe-hint"); if (hint) hint.hidden = this.hintSeen;
+    }
+    if (index === this.ids.length) { this.announcement.textContent = "End of this shuffle. Shuffle again to start a new queue."; return; }
+    const card = this.cards.get(index); this.activeCard = card; this.resetTranscript(card);
+    try { card.audio.currentTime = 0; } catch { /* Metadata may still be loading. */ }
+    card.section.classList.add("is-active", "is-entering"); clearTimeout(card.enterTimer);
+    card.enterTimer = setTimeout(() => card.section.classList.remove("is-entering"), 450);
+    this.announcement.textContent = card.label;
+    this.engine.activate(card.audio, {
+      blocked: visible => { card.section.querySelector(".sound-hint").hidden = !visible; },
+      state: state => {
+        const statuses = { starting: "Loading audio…", playing: "Playing", blocked: "Ready", paused: "Paused", ended: "Finished", unavailable: "Clip unavailable" };
+        card.status.textContent = statuses[state] ?? "";
+        card.section.classList.toggle("is-paused", state === "paused" || state === "ended");
+        card.play.setAttribute("aria-label", state === "playing" ? "Pause clip" : state === "ended" ? "Replay clip" : "Play clip");
+        card.play.setAttribute("aria-pressed", String(state === "playing"));
+        if (this.activeCard === card) {
+          if (state === "playing") this.startProgress(); else { cancelAnimationFrame(this.frame); this.frame = 0; }
+          if (["paused", "starting", "playing"].includes(state)) this.cancelAdvance();
+        }
+      },
+      sound: off => {
+        for (const mounted of this.cards.values()) {
+          const button = mounted.section.querySelector(".sound"); if (!button) continue;
+          button.innerHTML = icon(off ? "muted" : "speaker");
+          button.setAttribute("aria-label", off ? "Unmute sound" : "Mute sound"); button.setAttribute("aria-pressed", String(off));
+        }
+      },
+      error: () => { card.play.disabled = true; if (this.activeCard === card) this.scheduleAdvance(card, true); },
+      ended: () => { if (this.activeCard === card) this.scheduleAdvance(card); }
+    }, card.clip.id);
+    this.updatePlayback(card, true);
+    // Same sound-first play() path as verified Stage 1; no start gate.
+    this.engine.play();
+  }
+  go(index) {
+    const target = Math.max(0, Math.min(this.ids.length, index));
+    this.scrollWithoutUnlock(this.feed, { top: target * this.height, behavior: this.reduceMotion.matches ? "instant" : "smooth" });
+  }
+  cancelAdvance() { clearTimeout(this.advanceTimer); this.advanceTimer = 0; }
+  scheduleAdvance(card, failed = false) {
+    this.cancelAdvance();
+    this.advanceTimer = setTimeout(() => {
+      this.advanceTimer = 0;
+      if (this.activeCard !== card || document.visibilityState === "hidden") return;
+      if (!failed && !card.audio.ended) return;
+      if (this.loop && !failed) {
+        this.resetTranscript(card); card.audio.currentTime = 0; this.updatePlayback(card, true); this.engine.play();
+      } else this.go(card.index + 1);
+    }, 250);
+  }
+  updateFlags(card) {
+    card.section.querySelector(".like").setAttribute("aria-pressed", String(this.likes.has(card.clip.id)));
+    card.section.querySelector(".save").setAttribute("aria-pressed", String(this.saves.has(card.clip.id)));
+  }
+  toggleFlag(name, card = this.activeCard) {
+    if (!card?.clip) return;
+    const flags = this[name]; flags.has(card.clip.id) ? flags.delete(card.clip.id) : flags.add(card.clip.id);
+    writeFlags(this.storage, `playlike.${name}`, flags); this.updateFlags(card);
+  }
+  keydown(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+    if (event.target.closest(".transcript") && ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(event.key)) return;
+    if (event.target.matches("input")) return;
+    if (["ArrowDown", "PageDown", "ArrowUp", "PageUp"].includes(event.key)) {
+      event.preventDefault(); this.go(this.position + (["ArrowDown", "PageDown"].includes(event.key) ? 1 : -1));
+    } else if (this.activeCard && event.code === "Space") {
+      if (event.target.closest("button")) { if (this.engine.consumeUnlockActivation(event)) event.preventDefault(); return; }
+      event.preventDefault(); this.engine.togglePlayback(event);
+    } else if (this.activeCard) {
+      const key = event.key.toLowerCase();
+      if (key === "m") { event.preventDefault(); this.engine.toggleSound(); }
+      if (key === "l") { event.preventDefault(); this.toggleFlag("likes"); }
+      if (key === "s") { event.preventDefault(); this.toggleFlag("saves"); }
+    }
+  }
+  createEnd() {
+    const section = document.createElement("section"); section.className = "end-card";
+    section.setAttribute("role", "group"); section.setAttribute("aria-label", "End of this shuffle");
+    section.innerHTML = '<p class="end-eyebrow">End of this shuffle</p><h1 class="end-title">A fresh mix?</h1><p class="end-copy"></p><button class="shuffle-again" type="button">Shuffle again</button>';
+    section.querySelector(".end-copy").textContent = `Shuffle all ${this.ids.length} clips again. Your likes and saves stay on this device.`;
+    section.querySelector("button").addEventListener("click", () => {
+      this.engine.recordGesture(); this.engine.deactivate(); this.activeCard = null;
+      this.cancelAdvance(); cancelAnimationFrame(this.frame);
+      for (const card of this.cards.values()) {
+        if (card.audio) this.engine.release(card.audio);
+        clearTimeout(card.enterTimer); card.section.remove();
+      }
+      this.cards.clear(); this.queue = newQueue(this.storage, this.ids); this.position = -1;
+      this.select(0, true); this.scrollWithoutUnlock(this.feed, { top: 0, behavior: "instant" }); this.feed.focus({ preventScroll: true });
+    });
+    return { section };
+  }
+  destroy() {
+    this.cancelAdvance(); cancelAnimationFrame(this.frame); cancelAnimationFrame(this.scrollFrame);
+    this.resize.disconnect(); document.removeEventListener("visibilitychange", this.visibility);
+    window.removeEventListener("pageshow", this.visibility);
+    this.feed.removeEventListener("scroll", this.onScroll);
+    this.cards.forEach(card => { clearTimeout(card.enterTimer); if (card.audio) this.engine.release(card.audio); });
+    this.cards.clear(); this.engine.destroy();
+  }
 }
 
 async function boot() {
   const app = document.getElementById("app");
   try {
-    const response = await fetch("./clips.json");
+    const response = await fetch("./clips.json?v=2.1");
     if (!response.ok) throw new Error(`Manifest request failed (${response.status})`);
-    const manifest = await response.json();
-    if (!Array.isArray(manifest.clips) || manifest.clips.length !== 999) {
-      throw new Error("Expected 999 audio inventory entries");
-    }
-    // A single first manifest clip for Stage 1's audio verification.
-    // The persistent shuffled queue is intentionally reserved for Stage 2.
-    const clip = manifest.clips[0];
-    const section = document.createElement("section");
-    section.className = "clip";
-    section.tabIndex = 0;
-    section.setAttribute("role", "group");
-    section.setAttribute("aria-roledescription", "clip");
-    section.setAttribute("aria-label", `1 of ${manifest.clips.length}, ${clip.category}, ${clip.formatLabel}`);
-    section.setAttribute("aria-describedby", "keyboard-help");
-    // Only fixed UI markup uses innerHTML. CSV and manifest text uses textContent.
-    section.innerHTML = `
-      <div class="clip-meta"><p class="category"></p><span class="clip-number"></span></div>
-      <div class="clip-copy"><h1 class="format"></h1><p class="source" hidden></p></div>
-      <div class="player">
-        <p class="sound-hint" role="status" hidden>${icon(SPEAKER)}<span>Tap for sound</span></p>
-        <div class="player-info"><p class="status" role="status">Loading audio…</p><span class="time" hidden></span></div>
-        <div class="controls">
-          <button class="control control-primary play" type="button" aria-label="Play" aria-pressed="false">${icon(PLAY)}<span>Play</span></button>
-          <button class="control sound" type="button" aria-label="Mute sound" aria-pressed="false">${icon(SPEAKER)}</button>
-        </div>
-      </div>
-      <p id="keyboard-help" class="sr-only">Space plays or pauses. M turns sound off or on.</p>`;
-    section.querySelector(".category").textContent = clip.category;
-    section.querySelector(".clip-number").textContent = String(clip.index).padStart(3, "0");
-    section.querySelector(".format").textContent = clip.formatLabel;
-    if (clip.source) {
-      section.querySelector(".source").textContent = clip.source;
-      section.querySelector(".source").hidden = false;
-    }
-    const audio = document.createElement("audio");
-    audio.preload = "none";
-    audio.crossOrigin = "anonymous"; // Set before src for the Web Audio graph.
-    audio.setAttribute("playsinline", "");
-    audio.src = audioURL(clip.src);
-    audio.preload = "auto"; // Stage 1 has one mounted, active card and one request.
-    section.append(audio);
-    app.replaceChildren(section);
-    app.setAttribute("aria-busy", "false");
-
-    const playButton = section.querySelector(".play");
-    const soundButton = section.querySelector(".sound");
-    const status = section.querySelector(".status");
-    const time = section.querySelector(".time");
-    const statuses = { starting: "Loading audio…", playing: "Playing", blocked: "Ready", paused: "Paused", ended: "Finished", unavailable: "Clip unavailable" };
-    const engine = new AudioEngine(audio, {
-      blocked(value) { section.querySelector(".sound-hint").hidden = !value; },
-      state(state) {
-        status.textContent = statuses[state];
-        const playing = state === "playing";
-        const label = playing ? "Pause" : state === "ended" ? "Replay" : "Play";
-        playButton.innerHTML = `${icon(playing ? PAUSE : state === "ended" ? REPLAY : PLAY)}<span>${label}</span>`;
-        playButton.setAttribute("aria-label", label);
-        playButton.setAttribute("aria-pressed", String(playing));
-      },
-      sound(off) {
-        soundButton.innerHTML = icon(off ? MUTED : SPEAKER);
-        soundButton.setAttribute("aria-label", off ? "Unmute sound" : "Mute sound");
-        soundButton.setAttribute("aria-pressed", String(off));
-      },
-      error() { playButton.disabled = true; soundButton.disabled = true; }
-    }, { clipId: clip.id });
-    const updateTime = () => {
-      if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
-      time.hidden = false;
-      time.textContent = `${clock(audio.currentTime)} / ${clock(audio.duration)}`;
-    };
-    audio.addEventListener("loadedmetadata", updateTime);
-    audio.addEventListener("timeupdate", updateTime);
-    playButton.addEventListener("click", event => engine.togglePlayback(event));
-    soundButton.addEventListener("click", () => engine.toggleSound());
-    section.addEventListener("keydown", event => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
-      if (event.code === "Space") {
-        // Buttons have native Space activation; avoid a second toggle on keyup.
-        if (event.target.closest("button")) {
-          if (engine.consumeUnlockActivation(event)) event.preventDefault();
-          return;
-        }
-        event.preventDefault();
-        engine.togglePlayback(event);
-      } else if (event.key.toLowerCase() === "m") {
-        event.preventDefault();
-        engine.toggleSound();
-      }
-    });
-    // No autoplay attribute, no muted attribute, no start card or gesture gate.
-    engine.play();
+    const { clips } = await response.json();
+    if (!Array.isArray(clips) || clips.length !== 999 || new Set(clips.map(clip => clip.id)).size !== 999) throw new Error("Expected 999 unique clips");
+    new FeedPlayer(app, clips);
   } catch (error) {
-    console.error("PLAYLIKE could not load its manifest", error);
-    const message = document.createElement("p");
-    message.className = "load-error";
-    message.setAttribute("role", "alert");
+    console.error("PLAYLIKE could not load its feed", error);
+    const message = document.createElement("p"); message.className = "load-error"; message.setAttribute("role", "alert");
     message.textContent = "Could not load clips. Reload to try again.";
-    app.replaceChildren(message);
-    app.setAttribute("aria-busy", "false");
+    app.replaceChildren(message); app.setAttribute("aria-busy", "false");
   }
 }
-
 if (typeof document !== "undefined" && document.getElementById("app")) boot();
