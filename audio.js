@@ -228,8 +228,13 @@ export class AudioEngine {
   consumeUnlockActivation(event) {
     if (!event || !this.unlockEvent) return false;
     const sameEvent = event === this.unlockEvent;
+    // Enter activates a focused button with a native click. That click belongs
+    // to the gesture that already started playback, not a second pause request.
+    const enterClick = this.unlockEvent.type === "keydown" &&
+      this.unlockEvent.key === "Enter" && this.unlockControl &&
+      event.currentTarget === this.unlockControl;
     const pairedClick = event.type === "click" &&
-      ["pointerdown", "touchstart", "touchend"].includes(this.unlockEvent.type) &&
+      (["pointerdown", "touchstart", "touchend"].includes(this.unlockEvent.type) || enterClick) &&
       this.now() - this.unlockAt < 1000 &&
       (event.target === this.unlockEvent.target ||
         (this.unlockControl && event.currentTarget === this.unlockControl) ||

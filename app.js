@@ -1,6 +1,6 @@
-import { AudioEngine } from "./audio.js?v=3";
-import { loadQueue, saveQueue, newQueue, windowFor, transcriptWindows, revealCount, readFlags, writeFlags } from "./feed-state.js?v=3";
-import { posterFor, paletteFor, IDENTITY_WIDTH, IDENTITY_HEIGHT } from "./posters.js?v=3";
+import { AudioEngine } from "./audio.js?v=4.1";
+import { loadQueue, saveQueue, newQueue, windowFor, transcriptWindows, revealCount, readFlags, writeFlags } from "./feed-state.js?v=4.1";
+import { posterFor, paletteFor, IDENTITY_WIDTH, IDENTITY_HEIGHT } from "./posters.js?v=4.1";
 
 export const AUDIO_BASE = "https://uermec.github.io/playlike-clips/clips/";
 const ICONS = {
@@ -46,11 +46,11 @@ export class FeedPlayer {
       ignoreGesture: event => event.type === "scroll" && Date.now() < this.scrollUnlockUntil
     });
     this.app.innerHTML = `
-      <div class="phone-shell"><div class="phone-island" aria-hidden="true"></div>
+      <div class="phone-device"><div class="phone-shell"><div class="phone-island" aria-hidden="true"></div>
         <div id="feed" class="feed" tabindex="0" role="region" aria-label="Audio clips" aria-describedby="keyboard-help">
           <div class="spacer before" aria-hidden="true"></div><div class="spacer after" aria-hidden="true"></div>
         </div>
-      </div>
+      </div></div>
       <p id="keyboard-help" class="sr-only">Swipe up for next, down for previous. Up and Down or Page Up and Page Down move between clips. Space plays or pauses. M mutes, L likes, S saves. The transcript scrolls separately. Its End key reveals the remaining lines. The bottom progress slider seeks.</p>
       <p class="sr-only clip-announcement" aria-live="polite" aria-atomic="true"></p>`;
     this.feed = this.app.querySelector(".feed");
@@ -67,7 +67,8 @@ export class FeedPlayer {
       });
     };
     this.feed.addEventListener("scroll", this.onScroll, { passive: true });
-    this.feed.addEventListener("keydown", event => this.keydown(event));
+    this.onKeydown = event => this.keydown(event);
+    this.feed.addEventListener("keydown", this.onKeydown);
     this.resize = new ResizeObserver(() => {
       const height = this.feed.clientHeight;
       if (!height || Math.abs(height - this.height) < 1) return;
@@ -133,6 +134,7 @@ export class FeedPlayer {
     // Fixed UI markup only. All manifest text enters the DOM through textContent.
     section.innerHTML = `
       <div class="clip-background" aria-hidden="true"></div>
+      <div class="label-scrim" aria-hidden="true"></div>
       <button class="play-surface" type="button" aria-label="Pause clip" aria-pressed="false"><span class="play-indicator">${icon("play")}<span>Play</span></span></button>
       <div class="clip-top"><p class="category"></p><span class="position"></span></div>
       <div class="clip-title"><h1 class="format"></h1><p class="swipe-hint" aria-hidden="true">${icon("up")}<span>Swipe up</span></p></div>
@@ -155,6 +157,8 @@ export class FeedPlayer {
     section.style.setProperty("--poster-b", palette.backgroundB);
     section.style.setProperty("--poster-ink", palette.ink);
     section.style.setProperty("--poster-accent", palette.accent);
+    section.style.setProperty("--panel-surface", palette.surface);
+    section.style.setProperty("--panel-text", palette.onSurface);
     if (!this.posterCache.has(clip.id)) this.posterCache.set(clip.id, posterFor(clip));
     // The pure generator emits only local SVG markup; clip text is XML-escaped.
     section.querySelector(".clip-background").innerHTML = this.posterCache.get(clip.id);
@@ -215,15 +219,21 @@ export class FeedPlayer {
 
   layoutPoster(card) {
     if (!card.identity || !card.section.isConnected) return;
-    const box = card.section.getBoundingClientRect();
-    const title = card.title.getBoundingClientRect();
-    const heading = card.title.querySelector(".format").getBoundingClientRect();
+    // Offset geometry excludes the temporary entry transform. Artwork ends at
+    // the panel rather than using the full card as an invisible lower canvas.
+    const width = card.section.clientWidth;
+    const title = card.title;
+    const heading = title.querySelector(".format");
     const hint = card.title.querySelector(".swipe-hint");
-    const hintHeight = hint.hidden ? 0 : hint.getBoundingClientRect().height + 8;
-    const sx = box.width / 390, sy = box.height / 844;
+    const hintHeight = hint.hidden ? 0 : hint.offsetHeight + 8;
+    const visibleHeight = title.offsetTop + title.offsetHeight;
+    const headingBottom = title.offsetTop + heading.offsetTop + heading.offsetHeight;
+    card.section.style.setProperty("--poster-height", `${visibleHeight}px`);
+    card.section.style.setProperty("--label-height", `${headingBottom + 20}px`);
+    const sx = width / 390, sy = visibleHeight / 844;
     if (!sx || !sy) return;
-    const bottom = title.bottom - box.top - 12 - hintHeight;
-    const top = heading.bottom - box.top + 12;
+    const bottom = visibleHeight - 12 - hintHeight;
+    const top = headingBottom + 12;
     const scale = Math.min(1, Math.max(.25, (bottom - top) / (IDENTITY_HEIGHT * sx)));
     const x = (390 - IDENTITY_WIDTH * scale) / 2;
     const y = (bottom - IDENTITY_HEIGHT * sx * scale) / sy;
@@ -323,9 +333,13 @@ export class FeedPlayer {
     if (!initial && index === this.position) return;
     this.cancelAdvance(); cancelAnimationFrame(this.frame);
     const previous = this.activeCard;
+    // The completed queue has no activeCard, but its focused button must still
+    // relinquish focus before that end card becomes inert or is unmounted.
+    if (this.feed.contains(document.activeElement) && document.activeElement !== this.feed) {
+      this.feed.focus({ preventScroll: true });
+    }
     if (previous) {
       previous.section.classList.remove("is-active", "is-entering"); this.resetTranscript(previous);
-      if (previous.section.contains(document.activeElement)) this.feed.focus({ preventScroll: true });
     }
     this.engine.deactivate(); this.activeCard = null;
     if (!initial && index > this.position && !this.hintSeen) {
@@ -365,7 +379,11 @@ export class FeedPlayer {
           button.setAttribute("aria-label", off ? "Unmute sound" : "Mute sound"); button.setAttribute("aria-pressed", String(off));
         }
       },
-      error: () => { card.play.disabled = true; if (this.activeCard === card) this.scheduleAdvance(card, true); },
+      error: () => {
+        if (card.section.contains(document.activeElement)) this.feed.focus({ preventScroll: true });
+        card.play.disabled = true; card.seek.disabled = true;
+        if (this.activeCard === card) this.scheduleAdvance(card, true);
+      },
       ended: () => { if (this.activeCard === card) this.scheduleAdvance(card); }
     }, card.clip.id);
     this.updatePlayback(card, true);
@@ -400,11 +418,15 @@ export class FeedPlayer {
   keydown(event) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
     if (event.target.closest(".transcript") && ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(event.key)) return;
-    if (event.target.matches("input")) return;
+    if (event.target.matches("input:not([type=range]), textarea, select") || event.target.isContentEditable) return;
+    if (event.target.matches('input[type="range"]') && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(event.key)) return;
     if (["ArrowDown", "PageDown", "ArrowUp", "PageUp"].includes(event.key)) {
       event.preventDefault(); this.go(this.position + (["ArrowDown", "PageDown"].includes(event.key) ? 1 : -1));
     } else if (this.activeCard && event.code === "Space") {
-      if (event.target.closest("button")) { if (this.engine.consumeUnlockActivation(event)) event.preventDefault(); return; }
+      if (event.target.closest("button")) {
+        if (event.target.closest(".play-surface") && this.engine.consumeUnlockActivation(event)) event.preventDefault();
+        return;
+      }
       event.preventDefault(); this.engine.togglePlayback(event);
     } else if (this.activeCard) {
       const key = event.key.toLowerCase();
@@ -436,24 +458,34 @@ export class FeedPlayer {
     this.resize.disconnect(); document.removeEventListener("visibilitychange", this.visibility);
     window.removeEventListener("pageshow", this.visibility);
     this.feed.removeEventListener("scroll", this.onScroll);
+    this.feed.removeEventListener("keydown", this.onKeydown);
     this.cards.forEach(card => { clearTimeout(card.enterTimer); card.posterObserver?.disconnect(); if (card.audio) this.engine.release(card.audio); });
-    this.cards.clear(); this.engine.destroy();
+    this.cards.clear(); this.posterCache.clear(); this.engine.destroy();
   }
 }
 
-async function boot() {
+export async function boot() {
   const app = document.getElementById("app");
+  app.setAttribute("aria-busy", "true");
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
   try {
-    const response = await fetch("./clips.json?v=3");
+    const response = await fetch("./clips.json?v=4.1", { signal: controller.signal });
     if (!response.ok) throw new Error(`Manifest request failed (${response.status})`);
     const { clips } = await response.json();
     if (!Array.isArray(clips) || clips.length !== 999 || new Set(clips.map(clip => clip.id)).size !== 999) throw new Error("Expected 999 unique clips");
     new FeedPlayer(app, clips);
   } catch (error) {
     console.error("PLAYLIKE could not load its feed", error);
-    const message = document.createElement("p"); message.className = "load-error"; message.setAttribute("role", "alert");
-    message.textContent = "Could not load clips. Reload to try again.";
+    const message = document.createElement("section"); message.className = "load-error";
+    message.innerHTML = '<h1>Clips couldn’t load</h1><p role="alert">Check your connection, then try again.</p><button type="button">Try again</button>';
+    const retry = message.querySelector("button");
+    retry.addEventListener("click", () => {
+      retry.disabled = true; retry.textContent = "Trying again…";
+      boot();
+    });
     app.replaceChildren(message); app.setAttribute("aria-busy", "false");
-  }
+    retry.focus({ preventScroll: true });
+  } finally { clearTimeout(timeout); }
 }
 if (typeof document !== "undefined" && document.getElementById("app")) boot();

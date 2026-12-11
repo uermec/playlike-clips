@@ -1,19 +1,21 @@
 // Procedural SVG posters: no DOM, network, canvas, images, random state or cache.
 // The caller may cache posterFor(clip) by clip.id. All variation comes from its ID.
+// The host sizes this 390 × 844 viewBox to the exposed area above the transcript,
+// never the full card. Art is clipped to that viewport; the identity stays last.
 export const IDENTITY_WIDTH = 334;
 export const IDENTITY_HEIGHT = 80;
 
 export const PALETTES = Object.freeze(Object.fromEntries(Object.entries({
-  ent: { backgroundA: '#F2E8C9', backgroundB: '#DBB467', ink: '#2C271B', accent: '#7D431E' },
-  tec: { backgroundA: '#DFEAF4', backgroundB: '#A5C5DD', ink: '#18354C', accent: '#215A93' },
-  biz: { backgroundA: '#E0E7D8', backgroundB: '#A4BD9A', ink: '#22342A', accent: '#3D624A' },
-  prod: { backgroundA: '#E9E2F1', backgroundB: '#B9A5D2', ink: '#332642', accent: '#755094' },
-  cul: { backgroundA: '#F4E0D8', backgroundB: '#D6A28F', ink: '#47271F', accent: '#91412E' },
-  sci: { backgroundA: '#E8EDD3', backgroundB: '#C2CE7D', ink: '#30391C', accent: '#596923' },
-  spo: { backgroundA: '#F6E1C2', backgroundB: '#E9AA65', ink: '#40291B', accent: '#93451D' },
-  cry: { backgroundA: '#E7E2F3', backgroundB: '#BAA8E2', ink: '#302343', accent: '#694293' },
-  hea: { backgroundA: '#DEEBE6', backgroundB: '#9AC8B9', ink: '#1C3932', accent: '#286C5C' },
-  spa: { backgroundA: '#DDE4EE', backgroundB: '#95A9C4', ink: '#1C2E48', accent: '#354F80' },
+  ent: { backgroundA: '#F2E8C9', backgroundB: '#DBB467', ink: '#2C271B', accent: '#7D431E', surface: '#2C271B', onSurface: '#F4F5E9' },
+  tec: { backgroundA: '#172B36', backgroundB: '#3A6573', ink: '#EFF7F3', accent: '#AEE2CD', surface: '#0E1D25', onSurface: '#F2F7F3' },
+  biz: { backgroundA: '#E0E7D8', backgroundB: '#A4BD9A', ink: '#22342A', accent: '#3D624A', surface: '#22342A', onSurface: '#F4F5E9' },
+  prod: { backgroundA: '#E9E2F1', backgroundB: '#B9A5D2', ink: '#332642', accent: '#755094', surface: '#332642', onSurface: '#F4F5E9' },
+  cul: { backgroundA: '#F4E0D8', backgroundB: '#D6A28F', ink: '#47271F', accent: '#91412E', surface: '#47271F', onSurface: '#F4F5E9' },
+  sci: { backgroundA: '#E8EDD3', backgroundB: '#C2CE7D', ink: '#30391C', accent: '#596923', surface: '#30391C', onSurface: '#F4F5E9' },
+  spo: { backgroundA: '#F6E1C2', backgroundB: '#E9AA65', ink: '#40291B', accent: '#93451D', surface: '#40291B', onSurface: '#F4F5E9' },
+  cry: { backgroundA: '#291D3B', backgroundB: '#654C85', ink: '#F7EFFB', accent: '#D8B4F1', surface: '#1B1427', onSurface: '#F7EFFB' },
+  hea: { backgroundA: '#DEEBE6', backgroundB: '#9AC8B9', ink: '#1C3932', accent: '#286C5C', surface: '#1C3932', onSurface: '#F4F5E9' },
+  spa: { backgroundA: '#101F38', backgroundB: '#335077', ink: '#F0F0E6', accent: '#D9C68E', surface: '#0A1527', onSurface: '#F3F3E9' },
 }).map(([prefix, palette]) => [prefix, Object.freeze(palette)])));
 
 // Each format has an independent composition recipe. Families share drawing
@@ -168,13 +170,14 @@ function composition(info, palette, config, variation, seed) {
   const colors = [accent, tint, ink];
   let art = '';
   if (config.family === 'banded') {
+    const spacing = 1000 / count;
     for (let index = 0; index < count; index += 1) {
-      const y = 260 + index * 100 + offsetY;
+      const y = -85 + index * spacing + offsetY;
       const color = colors[index % 3];
-      art += `<g transform="rotate(${num(-13 + rotation)} 195 520)"><rect x="-120" y="${num(y)}" width="650" height="76" rx="${corner}" fill="${color}"/><path d="M-100 ${num(y + 65)}H510" stroke="${paper}" stroke-width="${stroke}" opacity=".5"/>${motif(shape, 35 + (index % 3) * 100 + offsetX, y + 8, 60, 0, paper, 'none', stroke, corner)}</g>`;
+      art += `<g transform="rotate(${num(-13 + rotation)} 195 422)"><rect x="-120" y="${num(y)}" width="650" height="${num(spacing * .72)}" rx="${corner}" fill="${color}"/><path d="M-100 ${num(y + spacing * .62)}H510" stroke="${paper}" stroke-width="${stroke}" opacity=".5"/>${motif(shape, 35 + (index % 3) * 100 + offsetX, y + spacing * .12, Math.min(78, spacing * .48), 0, paper, 'none', stroke, corner)}</g>`;
     }
   } else if (config.family === 'radialburst') {
-    const x = 195 + offsetX, y = 520 + offsetY, rays = count * 3;
+    const x = 195 + offsetX, y = 420 + offsetY, rays = count * 3;
     for (let index = 0; index < rays; index += 1) {
       const angle = index / rays * Math.PI * 2 + rotation * Math.PI / 180;
       const width = Math.PI * 2 / rays * .67;
@@ -183,9 +186,10 @@ function composition(info, palette, config, variation, seed) {
     art += `<circle cx="${num(x)}" cy="${num(y)}" r="${num(97 * scale)}" fill="${paper}" stroke="${ink}" stroke-width="${stroke}"/>`;
     art += motif(shape, x - 58, y - 58, 116, rotation / 2, accent, 'none', stroke, corner);
   } else if (config.family === 'rings') {
-    const x = 110 + offsetX, y = 555 + offsetY;
+    const x = 120 + offsetX, y = 420 + offsetY;
     for (let index = count + 2; index > 0; index -= 1) {
-      art += `<circle cx="${num(x)}" cy="${num(y)}" r="${num((index * 43 + 24) * scale)}" fill="none" stroke="${colors[index % 3]}" stroke-width="${num(12 + stroke * 6)}" opacity="${index % 3 === 2 ? '.5' : '1'}"/>`;
+      const radius = (28 + index * 490 / (count + 2)) * scale;
+      art += `<circle cx="${num(x)}" cy="${num(y)}" r="${num(radius)}" fill="none" stroke="${colors[index % 3]}" stroke-width="${num(12 + stroke * 6)}" opacity="${index % 3 === 2 ? '.5' : '1'}"/>`;
     }
     for (let index = 0; index < count; index += 1) {
       const angle = index / count * Math.PI * 2 + rotation * Math.PI / 180;
@@ -194,60 +198,65 @@ function composition(info, palette, config, variation, seed) {
     }
   } else if (config.family === 'stripes') {
     const width = 540 / count;
-    art += `<g transform="rotate(${num(-8 + rotation)} 195 530)">`;
+    art += `<g transform="rotate(${num(-8 + rotation)} 195 422)">`;
     for (let index = 0; index < count; index += 1) {
       const x = -75 + index * width + offsetX;
-      const y = 255 + (index % 3) * 34 + offsetY;
-      art += `<rect x="${num(x)}" y="${num(y)}" width="${num(width - 12)}" height="660" rx="${corner}" fill="${colors[index % 3]}"/>`;
-      art += `<rect x="${num(x + 7)}" y="${num(y + 140)}" width="${num(width - 26)}" height="${num(50 * scale)}" rx="${corner / 2}" fill="${paper}"/>`;
-      art += motif(shape, x + 4, y + 30, width - 20, 0, paper, 'none', stroke, corner);
+      const y = -80 + (index % 3) * 42 + offsetY;
+      art += `<rect x="${num(x)}" y="${num(y)}" width="${num(width - 12)}" height="1020" rx="${corner}" fill="${colors[index % 3]}"/>`;
+      art += `<rect x="${num(x + 7)}" y="${num(y + 580)}" width="${num(width - 26)}" height="${num(50 * scale)}" rx="${corner / 2}" fill="${paper}"/>`;
+      art += motif(shape, x + 4, y + 280 + (index % 2) * 170, width - 20, 0, paper, 'none', stroke, corner);
     }
     art += '</g>';
   } else if (config.family === 'blobs') {
     for (let index = 0; index < count; index += 1) {
       const size = (125 + unit(seed, 31 + index) * 135) * scale;
-      const x = -65 + unit(seed, 51 + index) * 370 + offsetX;
-      const y = 260 + unit(seed, 71 + index) * 480 + offsetY;
+      const x = -65 + (index % 3) * 125 + (unit(seed, 51 + index) - .5) * 90 + offsetX;
+      // Stratified heights guarantee visible upper-half shapes for every seed,
+      // rather than occasionally clustering the whole field below the panel.
+      const y = -40 + index / (count - 1) * 740 + (unit(seed, 71 + index) - .5) * 68 + offsetY;
       const angle = rotation + (index - count / 2) * 13;
       art += `<g transform="translate(${num(x)} ${num(y)}) rotate(${num(angle)} ${num(size / 2)} ${num(size / 2)}) scale(${num(size / 100)})"><path d="M49 3C74-5 104 18 94 45S107 84 73 94 12 104 7 73-7 40 15 20 31 9 49 3Z" fill="${colors[index % 3]}" stroke="${paper}" stroke-width="${stroke / 2}"/></g>`;
       art += motif(shape, x + size * .22, y + size * .22, size * .56, angle, paper, 'none', stroke, corner);
     }
   } else if (config.family === 'dotgrid') {
     const columns = count + 1, spacing = 440 / columns;
-    for (let row = 0; row < 13; row += 1) {
+    for (let row = 0; row < 19; row += 1) {
       for (let column = 0; column <= columns; column += 1) {
         const radius = 3 + unit(seed, row * 17 + column + 100) * 13;
-        art += `<circle cx="${num(column * spacing - 20 + offsetX)}" cy="${num(270 + row * 48 + offsetY)}" r="${num(radius)}" fill="${colors[(row + column) % 3]}" opacity="${(row + column) % 3 === 2 ? '.55' : '.9'}"/>`;
+        art += `<circle cx="${num(column * spacing - 20 + offsetX)}" cy="${num(-24 + row * 50 + offsetY)}" r="${num(radius)}" fill="${colors[(row + column) % 3]}" opacity="${(row + column) % 3 === 2 ? '.55' : '.9'}"/>`;
       }
     }
-    const x = 42 + offsetX, y = 390 + offsetY;
+    const x = 42 + offsetX, y = 320 + offsetY;
     art += `<rect x="${num(x)}" y="${num(y)}" width="306" height="222" rx="${num(corner * 2)}" transform="rotate(${num(rotation)} ${num(x + 153)} ${num(y + 111)})" fill="${paper}" stroke="${accent}" stroke-width="${stroke * 2}"/>`;
     art += motif(shape, x + 72, y + 30, 162, rotation, accent, 'none', stroke, corner);
   } else if (config.family === 'arcfan') {
-    const x = 45 + offsetX, y = 720 + offsetY;
-    art += `<g transform="rotate(${num(rotation)} 195 550)">`;
-    for (let index = count; index > 0; index -= 1) {
-      const radius = (index * 47 + 38) * scale;
-      art += `<path d="M${num(x - radius)} ${num(y)}A${num(radius)} ${num(radius)} 0 0 1 ${num(x + radius)} ${num(y)}" fill="none" stroke="${colors[index % 3]}" stroke-width="${num(23 + stroke * 4)}"/>`;
+    const x = 45 + offsetX, y = 410 + offsetY;
+    art += `<g transform="rotate(${num(rotation)} 195 422)">`;
+    for (let index = count + 2; index > 0; index -= 1) {
+      const radius = (58 + index * 490 / (count + 2)) * scale;
+      // Open, 240-degree fans cover both sides of the mid-height centre. An
+      // upper semicircle alone would disappear behind the heading's quiet veil.
+      art += `<path d="M${point(x, y, radius, -Math.PI * 2 / 3)}A${num(radius)} ${num(radius)} 0 1 1 ${point(x, y, radius, Math.PI * 2 / 3)}" fill="none" stroke="${colors[index % 3]}" stroke-width="${num(23 + stroke * 4)}"/>`;
     }
     art += '</g>';
     for (let index = 0; index < count; index += 1) {
-      art += motif(shape, 30 + (index % 3) * 130 + offsetX, 350 + Math.floor(index / 3) * 155 + offsetY, 64, rotation + index * 7, ink, paper, stroke, corner);
+      art += motif(shape, 30 + (index % 3) * 130 + offsetX, 180 + index / (count - 1) * 530 + offsetY, 64, rotation + index * 7, ink, paper, stroke, corner);
     }
   } else if (config.family === 'typeblock') {
-    const y = 315 + offsetY;
-    art += `<g transform="rotate(${num(rotation)} 195 520)"><rect x="-24" y="${num(y)}" width="438" height="238" rx="${corner}" fill="${accent}"/><text x="195" y="${num(y + 196)}" text-anchor="middle" fill="${paper}" font-size="232" font-weight="750" letter-spacing="-15">${info.number}</text>`;
+    const y = 230 + offsetY;
+    art += `<g transform="rotate(${num(rotation)} 195 422)"><rect x="22" y="-45" width="370" height="250" rx="${corner}" fill="${tint}"/><rect x="-24" y="${num(y)}" width="438" height="300" rx="${corner}" fill="${accent}"/><text x="195" y="${num(y + 246)}" text-anchor="middle" fill="${paper}" font-size="232" font-weight="750" letter-spacing="-15">${info.number}</text>`;
+    const spacing = (960 - y - 318) / count;
     for (let index = 0; index < count; index += 1) {
-      const yy = y + 255 + index * 58;
-      art += `<rect x="${index % 2 ? -12 : 22}" y="${num(yy)}" width="370" height="44" rx="${corner / 2}" fill="${index % 2 ? tint : ink}"/>`;
-      art += motif(shape, 31 + (index % 3) * 120, yy + 4, 36, 0, paper, 'none', stroke, corner);
+      const yy = y + 318 + index * spacing;
+      art += `<rect x="${index % 2 ? -12 : 22}" y="${num(yy)}" width="370" height="${num(spacing * .75)}" rx="${corner / 2}" fill="${index % 2 ? tint : ink}"/>`;
+      art += motif(shape, 31 + (index % 3) * 120, yy + 4, Math.min(36, spacing * .6), 0, paper, 'none', stroke, corner);
     }
     art += '</g>';
   }
   // These families use the seeded scale for the whole composition; the other
   // families apply it to their rings, rays, stripe cuts, blobs or fan radii.
   if (['banded', 'dotgrid', 'typeblock'].includes(config.family)) {
-    return `<g transform="translate(195 520) scale(${num(scale)}) translate(-195 -520)">${art}</g>`;
+    return `<g transform="translate(195 422) scale(${num(scale)}) translate(-195 -422)">${art}</g>`;
   }
   return art;
 }
@@ -286,11 +295,14 @@ export function posterFor(clip) {
 <linearGradient id="${id}-base" x1="0" y1="0" x2="0" y2="844" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${palette.backgroundA}"/><stop offset=".34" stop-color="${palette.backgroundA}"/><stop offset="1" stop-color="${palette.backgroundB}"/></linearGradient>
 <linearGradient id="${id}-quiet" x1="0" y1="220" x2="0" y2="360" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="white" stop-opacity=".16"/><stop offset=".43" stop-color="white" stop-opacity=".16"/><stop offset="1" stop-color="white"/></linearGradient>
 <mask id="${id}-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="390" height="844"><rect width="390" height="844" fill="url(#${id}-quiet)"/></mask>
+<clipPath id="${id}-bounds" clipPathUnits="userSpaceOnUse"><rect width="390" height="844"/></clipPath>
 <pattern id="${id}-grain" width="17" height="19" patternUnits="userSpaceOnUse"><path d="M2 3h.6M10 7h.8M5 15h.5M15 17h.6M14 2h.5" stroke="${palette.ink}" stroke-width=".7" stroke-linecap="round"/></pattern>
 </defs>
 <rect class="poster-base" width="390" height="844" fill="url(#${id}-base)"/>
+<g class="poster-art" clip-path="url(#${id}-bounds)">
 <g class="poster-pattern" mask="url(#${id}-mask)">${composition(info, palette, config, variation, seed)}</g>
 ${grain}
+</g>
 <g class="poster-identity" transform="translate(28 300)">
 <rect x=".5" y=".5" width="333" height="79" rx="16" fill="${palette.backgroundA}" stroke="${palette.ink}" stroke-opacity=".18"/>
 <g class="poster-glyph" transform="translate(10 12) scale(2.333333)" fill="none" stroke="${palette.accent}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${GLYPHS[info.format]}"/></g>
