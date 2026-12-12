@@ -230,26 +230,42 @@ function composition(info, palette, config, variation, seed) {
     art += `<rect x="${num(x)}" y="${num(y)}" width="306" height="222" rx="${num(corner * 2)}" transform="rotate(${num(rotation)} ${num(x + 153)} ${num(y + 111)})" fill="${paper}" stroke="${accent}" stroke-width="${stroke * 2}"/>`;
     art += motif(shape, x + 72, y + 30, 162, rotation, accent, 'none', stroke, corner);
   } else if (config.family === 'arcfan') {
-    const x = 45 + offsetX, y = 410 + offsetY;
-    art += `<g transform="rotate(${num(rotation)} 195 422)">`;
-    for (let index = count + 2; index > 0; index -= 1) {
-      const radius = (58 + index * 490 / (count + 2)) * scale;
-      // Open, 240-degree fans cover both sides of the mid-height centre. An
-      // upper semicircle alone would disappear behind the heading's quiet veil.
-      art += `<path d="M${point(x, y, radius, -Math.PI * 2 / 3)}A${num(radius)} ${num(radius)} 0 1 1 ${point(x, y, radius, Math.PI * 2 / 3)}" fill="none" stroke="${colors[index % 3]}" stroke-width="${num(23 + stroke * 4)}"/>`;
-    }
-    art += '</g>';
+    const x = 32 + offsetX * .55, y = 590 + offsetY * .4;
+    const start = (-116 + rotation * .5) * Math.PI / 180;
+    const sweep = Math.PI * 2 / 3, step = sweep / count;
+    const inner = 22 + corner * .15;
+    // A paper fan, with a visible off-centre pivot and a 120-degree opening:
+    // radial panels and ribs deliberately avoid the concentric-rings silhouette.
+    art += '<g class="poster-fan" data-sweep="120">';
     for (let index = 0; index < count; index += 1) {
-      art += motif(shape, 30 + (index % 3) * 130 + offsetX, 180 + index / (count - 1) * 530 + offsetY, 64, rotation + index * 7, ink, paper, stroke, corner);
+      const from = start + index * step, to = from + step * .92;
+      const radius = (485 + (index % 2 ? 18 : -12)) * scale;
+      const middle = (from + to) / 2;
+      const color = [tint, accent, ink][index % 3];
+      const opacity = ['.95', '.75', '.2'][index % 3];
+      art += `<path d="M${point(x, y, inner, from)}L${point(x, y, radius, from)}A${num(radius)} ${num(radius)} 0 0 1 ${point(x, y, radius, to)}L${point(x, y, inner, to)}A${num(inner)} ${num(inner)} 0 0 0 ${point(x, y, inner, from)}Z" fill="${color}" fill-opacity="${opacity}" stroke="${paper}" stroke-width="${num(stroke * .7)}"/>`;
+      art += `<path d="M${num(x)} ${num(y)}L${point(x, y, radius, from)}" fill="none" stroke="${ink}" stroke-width="${num(stroke * .8)}" opacity=".42"/>`;
+      const motifRadius = (225 + (index % 2) * 72) * scale;
+      art += motif(shape, x + Math.cos(middle) * motifRadius - 22, y + Math.sin(middle) * motifRadius - 22, 44, rotation + index * 5, ink, paper, stroke, corner);
     }
+    art += `<circle cx="${num(x)}" cy="${num(y)}" r="9" fill="${paper}" stroke="${ink}" stroke-width="${stroke}"/></g>`;
   } else if (config.family === 'typeblock') {
-    const y = 230 + offsetY;
-    art += `<g transform="rotate(${num(rotation)} 195 422)"><rect x="22" y="-45" width="370" height="250" rx="${corner}" fill="${tint}"/><rect x="-24" y="${num(y)}" width="438" height="300" rx="${corner}" fill="${accent}"/><text x="195" y="${num(y + 246)}" text-anchor="middle" fill="${paper}" font-size="232" font-weight="750" letter-spacing="-15">${info.number}</text>`;
-    const spacing = (960 - y - 318) / count;
+    const y = 250 + offsetY * .65;
+    const channels = [1, 3, 5].map(offset => parseInt(paper.slice(offset, offset + 2), 16) / 255)
+      .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
+    const dark = channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722 < .18;
+    // Dark posters keep their slab in the existing midtone. Light ink is limited
+    // to the numeral, instead of turning most of the visible band into a light box.
+    const slab = dark ? tint : accent, numeral = dark ? ink : paper;
+    art += `<g class="poster-type-block" transform="rotate(${num(rotation)} 195 422)"><rect x="22" y="-45" width="370" height="250" rx="${corner}" fill="${tint}"/><rect x="-24" y="${num(y)}" width="438" height="276" rx="${corner}" fill="${slab}"/><text x="195" y="${num(y + 228)}" text-anchor="middle" fill="${numeral}" font-size="232" font-weight="750" letter-spacing="-15">${info.number}</text></g>`;
+    const firstRow = y + 298, spacing = (960 - firstRow) / count, rowHeight = spacing * .65;
+    art += `<g class="poster-type-rows" data-start-y="${num(firstRow)}" data-row-step="${num(spacing)}" data-row-height="${num(rowHeight)}">`;
     for (let index = 0; index < count; index += 1) {
-      const yy = y + 318 + index * spacing;
-      art += `<rect x="${index % 2 ? -12 : 22}" y="${num(yy)}" width="370" height="${num(spacing * .75)}" rx="${corner / 2}" fill="${index % 2 ? tint : ink}"/>`;
-      art += motif(shape, 31 + (index % 3) * 120, yy + 4, Math.min(36, spacing * .6), 0, paper, 'none', stroke, corner);
+      const yy = firstRow + index * spacing;
+      const rowFill = dark ? (index % 2 ? palette.surface : tint) : (index % 2 ? tint : ink);
+      art += `<g class="poster-type-row" data-row-index="${index}"><rect x="${index % 2 ? -12 : 22}" y="${num(yy)}" width="370" height="${num(rowHeight)}" rx="${corner / 2}" fill="${rowFill}"/>`;
+      art += motif(shape, 31 + (index % 3) * 120, yy + 4, Math.min(36, spacing * .52), 0, dark ? accent : paper, 'none', stroke, corner);
+      art += '</g>';
     }
     art += '</g>';
   }
@@ -260,17 +276,6 @@ function composition(info, palette, config, variation, seed) {
   }
   return art;
 }
-function labelLines(label) {
-  const lines = [];
-  for (const word of label.toUpperCase().split(/\s+/)) {
-    if (!word) continue;
-    const previous = lines.at(-1);
-    if (previous && previous.length + word.length + 1 <= 19) lines[lines.length - 1] += ` ${word}`;
-    else lines.push(word);
-  }
-  return lines;
-}
-
 export function posterFor(clip) {
   const info = details(clip), palette = PALETTES[info.prefix], config = FORMATS[info.format];
   const seed = fnv1a(clip.id);
@@ -285,9 +290,6 @@ export function posterFor(clip) {
   const id = `pl-${clip.id}-${seed.toString(16)}`;
   const label = typeof clip.formatLabel === 'string' && clip.formatLabel.trim()
     ? clip.formatLabel : info.format.replaceAll('_', ' ');
-  const lines = labelLines(label);
-  const firstBaseline = lines.length === 1 ? 45 : 34;
-  const formatText = lines.map((line, index) => `<tspan x="175" y="${firstBaseline + index * 19}">${xml(line)}</tspan>`).join('');
   const grain = variation.grain
     ? `<rect class="poster-grain" width="390" height="844" fill="url(#${id}-grain)" opacity=".12"/>` : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" class="poster" viewBox="0 0 390 844" preserveAspectRatio="none" role="presentation" aria-hidden="true" focusable="false" data-poster-id="${clip.id}" data-family="${config.family}" data-motif-count="${variation.count}" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif">
@@ -307,7 +309,7 @@ ${grain}
 <rect x=".5" y=".5" width="333" height="79" rx="16" fill="${palette.backgroundA}" stroke="${palette.ink}" stroke-opacity=".18"/>
 <g class="poster-glyph" transform="translate(10 12) scale(2.333333)" fill="none" stroke="${palette.accent}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${GLYPHS[info.format]}"/></g>
 <text class="poster-number" x="76" y="55" fill="${palette.ink}" font-size="56" font-weight="650" letter-spacing="-4" font-variant-numeric="tabular-nums">${info.number}</text>
-<text class="poster-format" fill="${palette.ink}" font-size="13" font-weight="650" letter-spacing=".55">${formatText}</text>
+<text class="poster-format" x="175" y="45" fill="${palette.ink}" font-size="13" font-weight="650" letter-spacing=".55">${xml(label.toUpperCase())}</text>
 </g>
 </svg>`;
 }
