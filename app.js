@@ -1,6 +1,6 @@
-import { AudioEngine } from "./audio.js?v=4.1";
-import { loadQueue, saveQueue, newQueue, windowFor, transcriptWindows, revealCount, readFlags, writeFlags } from "./feed-state.js?v=4.1";
-import { posterFor, paletteFor, IDENTITY_WIDTH, IDENTITY_HEIGHT } from "./posters.js?v=4.1";
+import { AudioEngine } from "./audio.js?v=4.2";
+import { loadQueue, saveQueue, newQueue, windowFor, transcriptWindows, revealCount, readFlags, writeFlags } from "./feed-state.js?v=4.2";
+import { posterFor, paletteFor, IDENTITY_HEIGHT } from "./posters.js?v=4.2";
 
 export const AUDIO_BASE = "https://uermec.github.io/playlike-clips/clips/";
 const ICONS = {
@@ -217,8 +217,52 @@ export class FeedPlayer {
     return card;
   }
 
+  fitTitle(card) {
+    const heading = card.title.querySelector(".format");
+    const key = `${card.section.clientWidth}:${card.section.clientHeight}:${card.title.querySelector(".swipe-hint").hidden}`;
+    if (card.titleFitKey === key) return;
+    heading.style.fontSize = "";
+    const baseSize = parseFloat(getComputedStyle(heading).fontSize);
+    const range = document.createRange(); range.selectNodeContents(heading);
+    const textWidth = range.getBoundingClientRect().width;
+    if (textWidth > heading.clientWidth) {
+      heading.style.fontSize = `${(baseSize * heading.clientWidth / textWidth * .99).toFixed(2)}px`;
+    }
+    card.titleFitKey = key;
+  }
+
+  fitIdentity(card) {
+    if (card.identityWidth) return;
+    const label = card.identity.querySelector(".poster-format");
+    const number = card.identity.querySelector(".poster-number");
+    const plate = card.identity.querySelector("rect");
+    const textStart = Number(number.getAttribute("x")) + number.getComputedTextLength() + 12;
+    const available = 366 - textStart - 16;
+    const words = card.clip.formatLabel.toUpperCase().trim().split(/\s+/);
+    const lines = [];
+    for (const word of words) {
+      const candidate = lines.length ? `${lines.at(-1)} ${word}` : word;
+      label.textContent = candidate;
+      if (lines.length && label.getComputedTextLength() <= available) lines[lines.length - 1] = candidate;
+      else lines.push(word);
+    }
+    label.replaceChildren();
+    let widest = 0;
+    lines.forEach((line, index) => {
+      const span = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
+      span.setAttribute("x", String(textStart));
+      span.setAttribute("y", String((lines.length === 1 ? 45 : 34) + index * 19));
+      span.textContent = line; label.append(span);
+      widest = Math.max(widest, span.getComputedTextLength());
+    });
+    // Actual font metrics determine both wrapping and the plate's right edge.
+    card.identityWidth = Math.ceil(textStart + widest + 16);
+    plate.setAttribute("width", String(card.identityWidth - 1));
+  }
+
   layoutPoster(card) {
     if (!card.identity || !card.section.isConnected) return;
+    this.fitTitle(card); this.fitIdentity(card);
     // Offset geometry excludes the temporary entry transform. Artwork ends at
     // the panel rather than using the full card as an invisible lower canvas.
     const width = card.section.clientWidth;
@@ -235,7 +279,7 @@ export class FeedPlayer {
     const bottom = visibleHeight - 12 - hintHeight;
     const top = headingBottom + 12;
     const scale = Math.min(1, Math.max(.25, (bottom - top) / (IDENTITY_HEIGHT * sx)));
-    const x = (390 - IDENTITY_WIDTH * scale) / 2;
+    const x = (390 - card.identityWidth * scale) / 2;
     const y = (bottom - IDENTITY_HEIGHT * sx * scale) / sy;
     const identityTop = y * sy;
     const artGap = identityTop - top;
@@ -244,6 +288,15 @@ export class FeedPlayer {
     // Counteract vertical stretching so each 24-grid glyph keeps its proportions.
     card.identity.setAttribute("transform", `translate(${x.toFixed(3)} ${y.toFixed(3)}) scale(${scale.toFixed(4)} ${(scale * sx / sy).toFixed(4)})`);
     card.identity.setAttribute("data-positioned", "true");
+    const rows = card.section.querySelectorAll(".poster-type-row");
+    if (rows.length) {
+      const badgeTop = card.identity.getBoundingClientRect().top;
+      // Keep complete row bars above the badge; never leave a cut row peeking
+      // from its edges. The numeral's intentional outer-edge bleed stays intact.
+      rows.forEach(row => {
+        row.style.visibility = row.getBoundingClientRect().bottom <= badgeTop - 8 ? "visible" : "hidden";
+      });
+    }
   }
 
   bindTranscript(card) {
@@ -470,7 +523,7 @@ export async function boot() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
   try {
-    const response = await fetch("./clips.json?v=4.1", { signal: controller.signal });
+    const response = await fetch("./clips.json?v=4.2", { signal: controller.signal });
     if (!response.ok) throw new Error(`Manifest request failed (${response.status})`);
     const { clips } = await response.json();
     if (!Array.isArray(clips) || clips.length !== 999 || new Set(clips.map(clip => clip.id)).size !== 999) throw new Error("Expected 999 unique clips");
