@@ -86,7 +86,7 @@ button:focus-visible, input:focus-visible, .feed:focus-visible, .transcript:focu
   pointer-events: none;
 }
 .clip-title:has(.swipe-hint:not([hidden])) { padding-bottom: 132px; }
-.format { margin: 0; max-width: 100%; font-size: clamp(1.7rem, 7.5vw, 2.4rem); font-weight: 650; letter-spacing: -.045em; line-height: 1.06; overflow-wrap: anywhere; }
+.format { margin: 0; width: 100%; min-width: 0; max-width: 100%; font-size: clamp(1.7rem, 7.5vw, 2.4rem); font-weight: 650; letter-spacing: -.045em; line-height: 1.06; white-space: nowrap; }
 .play-surface { position: absolute; z-index: 2; inset: 0 0 50%; width: 100%; padding: 0; border: 0; background: transparent; }
 .play-surface:focus-visible { outline-color: var(--poster-ink, #3d5a33); outline-offset: -5px; border-radius: 4px; }
 .play-indicator {
@@ -139,11 +139,10 @@ button:focus-visible, input:focus-visible, .feed:focus-visible, .transcript:focu
 }
 .transcript:focus-visible { outline-offset: -4px; }
 .clip :is(.transcript, .control, .loop-control, .seek):focus-visible { outline-color: var(--panel-text, var(--paper)); }
-.transcript-lines { min-height: 0; }
-.line { margin: 0 0 .75em; transition: opacity 180ms ease-out; overflow-wrap: break-word; }
-.line:last-child { margin-bottom: 0; }
+.transcript-lines { display: grid; gap: .75em; min-height: 0; }
+.line { margin: 0; transition: opacity 180ms ease-out; overflow-wrap: break-word; }
 .line.is-revealed { opacity: 1; }
-.line.is-pending { opacity: 0; user-select: none; -webkit-user-select: none; pointer-events: none; }
+.line.is-pending { display: none; opacity: 0; user-select: none; -webkit-user-select: none; pointer-events: none; }
 .clip-footer {
   position: relative;
   z-index: 5;
