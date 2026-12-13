@@ -6,16 +6,16 @@ export const IDENTITY_WIDTH = 334;
 export const IDENTITY_HEIGHT = 80;
 
 export const PALETTES = Object.freeze(Object.fromEntries(Object.entries({
-  ent: { backgroundA: '#F2E8C9', backgroundB: '#DBB467', ink: '#2C271B', accent: '#7D431E', surface: '#2C271B', onSurface: '#F4F5E9' },
-  tec: { backgroundA: '#172B36', backgroundB: '#3A6573', ink: '#EFF7F3', accent: '#AEE2CD', surface: '#0E1D25', onSurface: '#F2F7F3' },
-  biz: { backgroundA: '#E0E7D8', backgroundB: '#A4BD9A', ink: '#22342A', accent: '#3D624A', surface: '#22342A', onSurface: '#F4F5E9' },
-  prod: { backgroundA: '#E9E2F1', backgroundB: '#B9A5D2', ink: '#332642', accent: '#755094', surface: '#332642', onSurface: '#F4F5E9' },
-  cul: { backgroundA: '#F4E0D8', backgroundB: '#D6A28F', ink: '#47271F', accent: '#91412E', surface: '#47271F', onSurface: '#F4F5E9' },
-  sci: { backgroundA: '#E8EDD3', backgroundB: '#C2CE7D', ink: '#30391C', accent: '#596923', surface: '#30391C', onSurface: '#F4F5E9' },
-  spo: { backgroundA: '#F6E1C2', backgroundB: '#E9AA65', ink: '#40291B', accent: '#93451D', surface: '#40291B', onSurface: '#F4F5E9' },
-  cry: { backgroundA: '#291D3B', backgroundB: '#654C85', ink: '#F7EFFB', accent: '#D8B4F1', surface: '#1B1427', onSurface: '#F7EFFB' },
-  hea: { backgroundA: '#DEEBE6', backgroundB: '#9AC8B9', ink: '#1C3932', accent: '#286C5C', surface: '#1C3932', onSurface: '#F4F5E9' },
-  spa: { backgroundA: '#101F38', backgroundB: '#335077', ink: '#F0F0E6', accent: '#D9C68E', surface: '#0A1527', onSurface: '#F3F3E9' },
+  ent: { backgroundA: '#181824', backgroundB: '#232032', ink: '#F7F6FC', accent: '#FFF000', surface: '#11111A', onSurface: '#F7F6FC', gradientA: '#A34CFF', gradientB: '#8BFFC9' },
+  tec: { backgroundA: '#151922', backgroundB: '#202536', ink: '#F7F6FC', accent: '#FFF000', surface: '#11111A', onSurface: '#F7F6FC', gradientA: '#6339FF', gradientB: '#36EAC6' },
+  biz: { backgroundA: '#141C20', backgroundB: '#202B2D', ink: '#F7F6FC', accent: '#FFF000', surface: '#11111A', onSurface: '#F7F6FC', gradientA: '#8627ED', gradientB: '#A9FBCB' },
+  prod: { backgroundA: '#1B1725', backgroundB: '#282032', ink: '#F7F6FC', accent: '#FFF000', surface: '#11111A', onSurface: '#F7F6FC', gradientA: '#BE54FF', gradientB: '#76C8FF' },
+  cul: { backgroundA: '#211724', backgroundB: '#302036', ink: '#F7F6FC', accent: '#FFF000', surface: '#11111A', onSurface: '#F7F6FC', gradientA: '#E24ACB', gradientB: '#7B69FF' },
+  sci: { backgroundA: '#151B23', backgroundB: '#202B34', ink: '#F7F6FC', accent: '#FFF000', surface: '#11111A', onSurface: '#F7F6FC', gradientA: '#6746F3', gradientB: '#61F5CB' },
+  spo: { backgroundA: '#211720', backgroundB: '#30222D', ink: '#F7F6FC', accent: '#FFF000', surface: '#11111A', onSurface: '#F7F6FC', gradientA: '#D849FA', gradientB: '#B6FF69' },
+  cry: { backgroundA: '#1B1626', backgroundB: '#29203D', ink: '#F7F6FC', accent: '#FFF000', surface: '#11111A', onSurface: '#F7F6FC', gradientA: '#9138FF', gradientB: '#24D6B3' },
+  hea: { backgroundA: '#151E20', backgroundB: '#202E30', ink: '#F7F6FC', accent: '#FFF000', surface: '#11111A', onSurface: '#F7F6FC', gradientA: '#A478FF', gradientB: '#54ECC0' },
+  spa: { backgroundA: '#141827', backgroundB: '#20263A', ink: '#F7F6FC', accent: '#FFF000', surface: '#11111A', onSurface: '#F7F6FC', gradientA: '#5650F7', gradientB: '#6AC2FF' },
 }).map(([prefix, palette]) => [prefix, Object.freeze(palette)])));
 
 // Each format has an independent composition recipe. Families share drawing
@@ -135,144 +135,107 @@ function details(clip) {
 }
 export function paletteFor(clip) { return PALETTES[details(clip).prefix]; }
 
-// Bold reusable motifs operate on a 100-unit grid. These are composition shapes;
-// the smaller, format-specific 24-unit glyph remains on the identity plate.
-function motif(shape, x, y, size, angle, color, fill, stroke, radius = 12) {
-  const shapes = {
-    mic: `<rect x="34" y="7" width="32" height="54" rx="16"/><path d="M22 48v5a28 28 0 0 0 56 0v-5M50 81v15M32 96h36M40 21h20M40 33h20"/>`,
-    waveform: '<path d="M10 43v14M23 25v50M36 13v74M49 33v34M62 6v88M75 21v58M88 39v22"/>',
-    speech: `<path d="M8 13H92V72H48L25 94V72H8Z"/><path d="M25 34h50M25 49h32"/>`,
-    ticker: `<rect x="4" y="18" width="92" height="64" rx="${radius}"/><path d="M15 33h24M49 33h33M15 48h67M15 63h42"/>`,
-    ticket: '<path d="M8 17h84v20a13 13 0 0 0 0 26v20H8V63a13 13 0 0 0 0-26V17Z"/><path d="M64 18v10m0 10v10m0 10v10m0 10v5M24 36h24M24 50h18M24 64h24"/>',
-    cassette: `<rect x="4" y="17" width="92" height="66" rx="${radius}"/><circle cx="29" cy="44" r="13"/><circle cx="71" cy="44" r="13"/><path d="M29 57h42M30 69h40l9 14H21l9-14Z"/>`,
-    handset: '<path d="M18 8 38 28 25 42c8 16 16 24 32 32l15-13 20 20-13 13C43 87 13 57 6 21L18 8Z"/>',
-    headphones: '<path d="M15 52V39a35 35 0 0 1 70 0v13M5 48h22v38H5V48Zm68 0h22v38H73V48ZM85 86v10H62"/>',
-    phone: `<rect x="24" y="3" width="52" height="94" rx="${radius}"/><path d="M39 13h22M43 85h14"/>`,
-    podium: '<path d="M11 41h78L76 96H24L11 41ZM36 7a14 14 0 1 1 28 0 14 14 0 0 1-28 0ZM24 34l26-13 26 13M32 56h36"/>',
-    stadium: '<path d="M5 32c0-34 90-34 90 0v39c0 34-90 34-90 0V32Zm0 0c0 34 90 34 90 0M28 35h44v37H28V35Zm22 0v37"/>',
-    spark: '<path d="m50 3 11 33 36 14-36 13L50 97 37 63 3 50l34-14L50 3Z"/>',
-    vinyl: '<circle cx="50" cy="50" r="45"/><circle cx="50" cy="50" r="17"/><circle cx="50" cy="50" r="4"/><path d="M17 45a34 34 0 0 1 28-28m10 66a34 34 0 0 0 28-28"/>',
-    book: '<path d="M50 16C30 3 13 5 4 9v77c15-5 30-3 46 10V16Zm0 0C70 3 87 5 96 9v77c-15-5-30-3-46 10M15 25l22 4m-22 13 22 4m26-17 22-4m-22 21 22-4"/>',
-    eye: '<path d="M3 50c24-41 70-41 94 0-24 41-70 41-94 0Z"/><circle cx="50" cy="50" r="19"/><path d="M50 37v26"/>',
-    play: `<rect x="5" y="18" width="90" height="64" rx="${radius}"/><path d="m39 32 31 18-31 18V32Z"/>`,
-    plane: '<path d="M50 4v29l39 22v15L50 56v28l15 10v4l-15-5-15 5v-4l15-10V56L11 70V55l39-22"/>',
-    orbit: '<circle cx="50" cy="50" r="26"/><ellipse cx="50" cy="50" rx="48" ry="14" transform="rotate(-28 50 50)"/><path d="M78 11v12m-6-6h12"/>',
-    utensils: '<path d="M17 4v29h25V4M29 4v89M69 4c-20 21-17 43 0 43s20-22 0-43Zm0 43v46"/>',
-    briefcase: `<rect x="5" y="24" width="90" height="65" rx="${radius}"/><path d="M32 24V9h36v15M5 48h90M40 45v15h20V45"/>`,
-  };
-  return `<g transform="translate(${num(x)} ${num(y)}) rotate(${num(angle)} ${num(size / 2)} ${num(size / 2)}) scale(${num(size / 100)})" fill="${fill}" stroke="${color}" stroke-width="${num(stroke * 2)}" stroke-linecap="round" stroke-linejoin="round">${shapes[shape]}</g>`;
-}
+// Motion hooks wrap the seeded placement transforms. CSS may animate the outer
+// groups without replacing the composition's geometry or doing per-frame JS.
 const point = (x, y, radius, angle) => [num(x + Math.cos(angle) * radius), num(y + Math.sin(angle) * radius)].join(' ');
-function composition(info, palette, config, variation, seed) {
-  const { backgroundA: paper, backgroundB: tint, ink, accent } = palette;
+function orb(x, y, radius, id, reverse = false, angle = 0) {
+  return `<g class="poster-orb" data-orb-cx="${num(x)}" data-orb-cy="${num(y)}" data-orb-radius="${num(radius)}"><g transform="translate(${num(x)} ${num(y)})"><g class="poster-orb-body"><circle r="${num(radius)}" fill="url(#${id}-${reverse ? 'reverse' : 'flow'})"/><circle r="${num(radius)}" fill="url(#${id}-sheen)"/></g></g></g>`;
+}
+function kinetic(word, x, y, size, angle, ink, opacity = .82, outline = false) {
+  return `<g class="poster-kinetic-type"><g class="poster-type-body"><g transform="rotate(${num(angle)} 195 422)"><text x="${num(x)}" y="${num(y)}" font-size="${num(size)}" font-weight="800" letter-spacing="${num(-size * .025)}" fill="${outline ? 'none' : ink}"${outline ? ` stroke="${ink}" stroke-width="1.8"` : ''} opacity="${opacity}">${xml(word)}</text></g></g></g>`;
+}
+function composition(info, palette, config, variation, seed, id) {
+  const { backgroundA: base, ink, accent } = palette;
   const { count, rotation, offsetX, offsetY, scale } = variation;
-  const { stroke, cornerRadius: corner, motif: shape } = config;
-  const colors = [accent, tint, ink];
+  const { stroke, cornerRadius: corner } = config;
+  const flow = `url(#${id}-flow)`, reverse = `url(#${id}-reverse)`;
   let art = '';
   if (config.family === 'banded') {
-    const spacing = 1000 / count;
+    art += kinetic('LISTEN', -34 + offsetX, 540 + offsetY, 236 * scale, -5 + rotation * .2, ink);
     for (let index = 0; index < count; index += 1) {
-      const y = -85 + index * spacing + offsetY;
-      const color = colors[index % 3];
-      art += `<g transform="rotate(${num(-13 + rotation)} 195 422)"><rect x="-120" y="${num(y)}" width="650" height="${num(spacing * .72)}" rx="${corner}" fill="${color}"/><path d="M-100 ${num(y + spacing * .62)}H510" stroke="${paper}" stroke-width="${stroke}" opacity=".5"/>${motif(shape, 35 + (index % 3) * 100 + offsetX, y + spacing * .12, Math.min(78, spacing * .48), 0, paper, 'none', stroke, corner)}</g>`;
+      const y = -110 + index * 1020 / count + offsetY;
+      art += `<path d="M-140 ${num(y + 105)}C30 ${num(y - 48)} 240 ${num(y + 118)} 535 ${num(y - 15)}" fill="none" stroke="${index % 2 ? reverse : flow}" stroke-width="${num(48 + stroke * 10)}" stroke-linecap="round" opacity="${index % 3 === 0 ? '.95' : '.68'}"/>`;
     }
+    art += orb(290 + offsetX, 465 + offsetY, 156 * scale, id, false, rotation);
+    art += `<rect x="25" y="${num(665 + offsetY)}" width="74" height="9" fill="${accent}"/>`;
   } else if (config.family === 'radialburst') {
-    const x = 195 + offsetX, y = 420 + offsetY, rays = count * 3;
+    const x = 195 + offsetX, y = 470 + offsetY, rays = count * 2;
+    art += kinetic('LIVE', -28, 680 + offsetY, 275 * scale, rotation * .25, ink, .76);
     for (let index = 0; index < rays; index += 1) {
       const angle = index / rays * Math.PI * 2 + rotation * Math.PI / 180;
-      const width = Math.PI * 2 / rays * .67;
-      art += `<path d="M${point(x, y, 36, angle)}L${point(x, y, 600, angle - width / 2)}L${point(x, y, 600, angle + width / 2)}Z" fill="${colors[index % 3]}" opacity="${index % 3 === 2 ? '.3' : '.9'}"/>`;
+      const width = Math.PI * 2 / rays * .48;
+      art += `<path d="M${point(x, y, 70, angle)}L${point(x, y, 610, angle - width / 2)}L${point(x, y, 610, angle + width / 2)}Z" fill="${index % 2 ? reverse : flow}" opacity="${index % 3 === 0 ? '.88' : '.55'}"/>`;
     }
-    art += `<circle cx="${num(x)}" cy="${num(y)}" r="${num(97 * scale)}" fill="${paper}" stroke="${ink}" stroke-width="${stroke}"/>`;
-    art += motif(shape, x - 58, y - 58, 116, rotation / 2, accent, 'none', stroke, corner);
+    art += orb(x, y, (140 + corner) * scale, id, false, rotation);
+    art += `<circle cx="${num(x)}" cy="${num(y)}" r="${num(176 * scale)}" fill="none" stroke="${accent}" stroke-width="3" stroke-dasharray="44 1100" transform="rotate(${num(rotation - 35)} ${num(x)} ${num(y)})"/>`;
   } else if (config.family === 'rings') {
-    const x = 120 + offsetX, y = 420 + offsetY;
-    for (let index = count + 2; index > 0; index -= 1) {
-      const radius = (28 + index * 490 / (count + 2)) * scale;
-      art += `<circle cx="${num(x)}" cy="${num(y)}" r="${num(radius)}" fill="none" stroke="${colors[index % 3]}" stroke-width="${num(12 + stroke * 6)}" opacity="${index % 3 === 2 ? '.5' : '1'}"/>`;
+    const x = 100 + offsetX, y = 450 + offsetY;
+    art += kinetic('VOICES', -36 + offsetX, 655 + offsetY, 230 * scale, -7 + rotation * .3, ink, .87);
+    for (let index = count; index > 0; index -= 1) {
+      const radius = (110 + index * 51) * scale;
+      art += `<circle cx="${num(x)}" cy="${num(y)}" r="${num(radius)}" fill="none" stroke="${index % 2 ? flow : reverse}" stroke-width="${num(9 + stroke * 4)}" opacity="${num(.4 + index / count * .5)}"/>`;
     }
-    for (let index = 0; index < count; index += 1) {
-      const angle = index / count * Math.PI * 2 + rotation * Math.PI / 180;
-      const radius = 156 + (index % 2) * 80;
-      art += motif(shape, x + Math.cos(angle) * radius - 25, y + Math.sin(angle) * radius - 25, 50, rotation * 2, ink, paper, stroke, corner);
-    }
+    art += orb(x, y, (126 + corner * .6) * scale, id, true, rotation);
+    art += `<circle cx="${num(x + 166)}" cy="${num(y + 82)}" r="9" fill="${accent}"/>`;
   } else if (config.family === 'stripes') {
-    const width = 540 / count;
-    art += `<g transform="rotate(${num(-8 + rotation)} 195 422)">`;
+    art += kinetic('PLAY', -28 + offsetX, 550 + offsetY, 294 * scale, rotation * .2, ink, .9);
+    const width = 560 / count;
+    art += `<g transform="rotate(${num(-17 + rotation * .5)} 195 460)">`;
     for (let index = 0; index < count; index += 1) {
-      const x = -75 + index * width + offsetX;
-      const y = -80 + (index % 3) * 42 + offsetY;
-      art += `<rect x="${num(x)}" y="${num(y)}" width="${num(width - 12)}" height="1020" rx="${corner}" fill="${colors[index % 3]}"/>`;
-      art += `<rect x="${num(x + 7)}" y="${num(y + 580)}" width="${num(width - 26)}" height="${num(50 * scale)}" rx="${corner / 2}" fill="${paper}"/>`;
-      art += motif(shape, x + 4, y + 280 + (index % 2) * 170, width - 20, 0, paper, 'none', stroke, corner);
+      const x = -80 + index * width + offsetX;
+      const y = 225 + (index % 3) * 78 + offsetY;
+      art += `<rect x="${num(x)}" y="${num(y)}" width="${num(width - 13)}" height="${num(470 + corner * 5)}" rx="${num((width - 13) / 2)}" fill="${index % 2 ? reverse : flow}" opacity="${index % 3 === 0 ? '.94' : '.76'}"/>`;
     }
     art += '</g>';
+    art += orb(320 + offsetX, 315 + offsetY, 72 * scale, id, true, rotation);
+    art += `<path d="M24 690h68" stroke="${accent}" stroke-width="8"/>`;
   } else if (config.family === 'blobs') {
-    for (let index = 0; index < count; index += 1) {
-      const size = (125 + unit(seed, 31 + index) * 135) * scale;
-      const x = -65 + (index % 3) * 125 + (unit(seed, 51 + index) - .5) * 90 + offsetX;
-      // Stratified heights guarantee visible upper-half shapes for every seed,
-      // rather than occasionally clustering the whole field below the panel.
-      const y = -40 + index / (count - 1) * 740 + (unit(seed, 71 + index) - .5) * 68 + offsetY;
-      const angle = rotation + (index - count / 2) * 13;
-      art += `<g transform="translate(${num(x)} ${num(y)}) rotate(${num(angle)} ${num(size / 2)} ${num(size / 2)}) scale(${num(size / 100)})"><path d="M49 3C74-5 104 18 94 45S107 84 73 94 12 104 7 73-7 40 15 20 31 9 49 3Z" fill="${colors[index % 3]}" stroke="${paper}" stroke-width="${stroke / 2}"/></g>`;
-      art += motif(shape, x + size * .22, y + size * .22, size * .56, angle, paper, 'none', stroke, corner);
+    art += kinetic('VOICES', -42 + offsetX, 490 + offsetY, 237 * scale, -4 + rotation * .3, ink, .85);
+    art += orb(260 + offsetX, 440 + offsetY, (188 + corner) * scale, id, false, rotation);
+    art += orb(16 + offsetX, 690 + offsetY, 123 * scale, id, true, rotation * -.6);
+    art += orb(-72 + offsetX, 255 + offsetY, 106 * scale, id, true, rotation * .5);
+    for (let index = 3; index < count; index += 1) {
+      const x = index % 2 ? 350 + unit(seed, 50 + index) * 90 : -40 + unit(seed, 70 + index) * 100;
+      const y = 240 + unit(seed, 90 + index) * 530;
+      art += orb(x, y, 23 + unit(seed, 110 + index) * 35, id, index % 2 === 0, rotation);
     }
+    art += `<circle cx="88" cy="${num(590 + offsetY)}" r="10" fill="${accent}"/>`;
   } else if (config.family === 'dotgrid') {
-    const columns = count + 1, spacing = 440 / columns;
-    for (let row = 0; row < 19; row += 1) {
-      for (let column = 0; column <= columns; column += 1) {
-        const radius = 3 + unit(seed, row * 17 + column + 100) * 13;
-        art += `<circle cx="${num(column * spacing - 20 + offsetX)}" cy="${num(-24 + row * 50 + offsetY)}" r="${num(radius)}" fill="${colors[(row + column) % 3]}" opacity="${(row + column) % 3 === 2 ? '.55' : '.9'}"/>`;
-      }
+    art += kinetic('PLAYLIKE', -32, 725 + offsetY, 216 * scale, rotation * .25, ink, .78, true);
+    for (let index = 0; index < count; index += 1) {
+      const x = 34 + index % 3 * 149 + offsetX;
+      const y = 278 + Math.floor(index / 3) * 185 + offsetY;
+      const radius = (49 + index % 2 * 14 + corner * .25) * scale;
+      art += orb(x, y, radius, id, index % 2 === 0, rotation + index * 11);
     }
-    const x = 42 + offsetX, y = 320 + offsetY;
-    art += `<rect x="${num(x)}" y="${num(y)}" width="306" height="222" rx="${num(corner * 2)}" transform="rotate(${num(rotation)} ${num(x + 153)} ${num(y + 111)})" fill="${paper}" stroke="${accent}" stroke-width="${stroke * 2}"/>`;
-    art += motif(shape, x + 72, y + 30, 162, rotation, accent, 'none', stroke, corner);
+    art += `<rect x="${num(169 + offsetX)}" y="${num(402 + offsetY)}" width="31" height="31" fill="${accent}" transform="rotate(${num(12 + rotation)} ${num(185 + offsetX)} ${num(418 + offsetY)})"/>`;
   } else if (config.family === 'arcfan') {
-    const x = 32 + offsetX * .55, y = 590 + offsetY * .4;
-    const start = (-116 + rotation * .5) * Math.PI / 180;
-    const sweep = Math.PI * 2 / 3, step = sweep / count;
-    const inner = 22 + corner * .15;
-    // A paper fan, with a visible off-centre pivot and a 120-degree opening:
-    // radial panels and ribs deliberately avoid the concentric-rings silhouette.
+    const x = 22 + offsetX * .5, y = 620 + offsetY * .35;
+    const start = (-116 + rotation * .5) * Math.PI / 180, step = Math.PI * 2 / 3 / count;
+    art += kinetic('OPEN', -24 + offsetX, 500 + offsetY, 264 * scale, -6 + rotation * .2, ink, .8);
     art += '<g class="poster-fan" data-sweep="120">';
     for (let index = 0; index < count; index += 1) {
-      const from = start + index * step, to = from + step * .92;
-      const radius = (485 + (index % 2 ? 18 : -12)) * scale;
-      const middle = (from + to) / 2;
-      const color = [tint, accent, ink][index % 3];
-      const opacity = ['.95', '.75', '.2'][index % 3];
-      art += `<path d="M${point(x, y, inner, from)}L${point(x, y, radius, from)}A${num(radius)} ${num(radius)} 0 0 1 ${point(x, y, radius, to)}L${point(x, y, inner, to)}A${num(inner)} ${num(inner)} 0 0 0 ${point(x, y, inner, from)}Z" fill="${color}" fill-opacity="${opacity}" stroke="${paper}" stroke-width="${num(stroke * .7)}"/>`;
-      art += `<path d="M${num(x)} ${num(y)}L${point(x, y, radius, from)}" fill="none" stroke="${ink}" stroke-width="${num(stroke * .8)}" opacity=".42"/>`;
-      const motifRadius = (225 + (index % 2) * 72) * scale;
-      art += motif(shape, x + Math.cos(middle) * motifRadius - 22, y + Math.sin(middle) * motifRadius - 22, 44, rotation + index * 5, ink, paper, stroke, corner);
+      const from = start + index * step, to = from + step * .93;
+      const radius = (455 + index % 2 * 38 + corner) * scale;
+      art += `<path d="M${point(x, y, 22, from)}L${point(x, y, radius, from)}A${num(radius)} ${num(radius)} 0 0 1 ${point(x, y, radius, to)}L${point(x, y, 22, to)}Z" fill="${index % 2 ? reverse : flow}" opacity="${index % 3 === 0 ? '.95' : '.72'}"/>`;
     }
-    art += `<circle cx="${num(x)}" cy="${num(y)}" r="9" fill="${paper}" stroke="${ink}" stroke-width="${stroke}"/></g>`;
+    art += `<circle cx="${num(x)}" cy="${num(y)}" r="12" fill="${accent}"/></g>`;
+    art += orb(337 + offsetX, 235 + offsetY, 83 * scale, id, true, rotation);
   } else if (config.family === 'typeblock') {
-    const y = 250 + offsetY * .65;
-    const channels = [1, 3, 5].map(offset => parseInt(paper.slice(offset, offset + 2), 16) / 255)
-      .map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4);
-    const dark = channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722 < .18;
-    // Dark posters keep their slab in the existing midtone. Light ink is limited
-    // to the numeral, instead of turning most of the visible band into a light box.
-    const slab = dark ? tint : accent, numeral = dark ? ink : paper;
-    art += `<g class="poster-type-block" transform="rotate(${num(rotation)} 195 422)"><rect x="22" y="-45" width="370" height="250" rx="${corner}" fill="${tint}"/><rect x="-24" y="${num(y)}" width="438" height="276" rx="${corner}" fill="${slab}"/><text x="195" y="${num(y + 228)}" text-anchor="middle" fill="${numeral}" font-size="232" font-weight="750" letter-spacing="-15">${info.number}</text></g>`;
-    const firstRow = y + 298, spacing = (960 - firstRow) / count, rowHeight = spacing * .65;
-    art += `<g class="poster-type-rows" data-start-y="${num(firstRow)}" data-row-step="${num(spacing)}" data-row-height="${num(rowHeight)}">`;
+    const word = info.format.split('_')[0].toUpperCase();
+    const size = word.length > 7 ? 234 : 282;
+    const y = 535 + offsetY;
+    art += '<g class="poster-type-block">';
+    art += kinetic(word, -26 + offsetX, y, size * scale, -5 + rotation * .35, ink, .95);
+    art += `<path d="M-20 ${num(y + 34)}H425" stroke="${accent}" stroke-width="7"/>`;
+    art += orb(315 + offsetX, 395 + offsetY, (145 + corner) * scale, id, false, rotation);
+    art += '</g>';
+    const firstRow = 615 + offsetY, spacing = 42, rowHeight = 19;
+    art += `<g class="poster-type-rows" data-start-y="${num(firstRow)}" data-row-step="${spacing}" data-row-height="${rowHeight}">`;
     for (let index = 0; index < count; index += 1) {
-      const yy = firstRow + index * spacing;
-      const rowFill = dark ? (index % 2 ? palette.surface : tint) : (index % 2 ? tint : ink);
-      art += `<g class="poster-type-row" data-row-index="${index}"><rect x="${index % 2 ? -12 : 22}" y="${num(yy)}" width="370" height="${num(rowHeight)}" rx="${corner / 2}" fill="${rowFill}"/>`;
-      art += motif(shape, 31 + (index % 3) * 120, yy + 4, Math.min(36, spacing * .52), 0, dark ? accent : paper, 'none', stroke, corner);
-      art += '</g>';
+      art += `<g class="poster-type-row" data-row-index="${index}"><rect x="${num((index % 2 ? -24 : 36) + offsetX)}" y="${num(firstRow + index * spacing)}" width="410" height="${rowHeight}" rx="${Math.min(9, corner / 2)}" fill="${index % 2 ? reverse : flow}" opacity=".75"/></g>`;
     }
     art += '</g>';
-  }
-  // These families use the seeded scale for the whole composition; the other
-  // families apply it to their rings, rays, stripe cuts, blobs or fan radii.
-  if (['banded', 'dotgrid', 'typeblock'].includes(config.family)) {
-    return `<g transform="translate(195 422) scale(${num(scale)}) translate(-195 -422)">${art}</g>`;
   }
   return art;
 }
@@ -285,31 +248,27 @@ export function posterFor(clip) {
     offsetX: (unit(seed, 3) * 2 - 1) * 32,
     offsetY: (unit(seed, 4) * 2 - 1) * 44,
     scale: .9 + unit(seed, 5) * .2,
-    grain: unit(seed, 6) > .5,
   };
   const id = `pl-${clip.id}-${seed.toString(16)}`;
   const label = typeof clip.formatLabel === 'string' && clip.formatLabel.trim()
     ? clip.formatLabel : info.format.replaceAll('_', ' ');
-  const grain = variation.grain
-    ? `<rect class="poster-grain" width="390" height="844" fill="url(#${id}-grain)" opacity=".12"/>` : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" class="poster" viewBox="0 0 390 844" preserveAspectRatio="none" role="presentation" aria-hidden="true" focusable="false" data-poster-id="${clip.id}" data-family="${config.family}" data-motif-count="${variation.count}" font-family="ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif">
+  return `<svg xmlns="http://www.w3.org/2000/svg" class="poster" viewBox="0 0 390 844" preserveAspectRatio="none" role="presentation" aria-hidden="true" focusable="false" data-poster-id="${clip.id}" data-family="${config.family}" data-motif-count="${variation.count}" font-family="'Playlike Condensed', 'Arial Narrow', sans-serif">
 <defs>
-<linearGradient id="${id}-base" x1="0" y1="0" x2="0" y2="844" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${palette.backgroundA}"/><stop offset=".34" stop-color="${palette.backgroundA}"/><stop offset="1" stop-color="${palette.backgroundB}"/></linearGradient>
-<linearGradient id="${id}-quiet" x1="0" y1="220" x2="0" y2="360" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="white" stop-opacity=".16"/><stop offset=".43" stop-color="white" stop-opacity=".16"/><stop offset="1" stop-color="white"/></linearGradient>
+<linearGradient id="${id}-base" x1="0" y1="0" x2="0" y2="844" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${palette.backgroundA}"/><stop offset=".45" stop-color="${palette.backgroundA}"/><stop offset="1" stop-color="${palette.backgroundB}"/></linearGradient>
+<linearGradient id="${id}-flow" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${palette.gradientA}"/><stop offset=".37" stop-color="${palette.gradientA}"/><stop offset="1" stop-color="${palette.gradientB}"/></linearGradient>
+<linearGradient id="${id}-reverse" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${palette.gradientB}"/><stop offset="1" stop-color="${palette.gradientA}"/></linearGradient>
+<radialGradient id="${id}-sheen" cx=".24" cy=".18" r=".82"><stop offset="0" stop-color="white" stop-opacity=".17"/><stop offset=".68" stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+<linearGradient id="${id}-quiet" x1="0" y1="160" x2="0" y2="335" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="white" stop-opacity=".12"/><stop offset=".35" stop-color="white" stop-opacity=".12"/><stop offset="1" stop-color="white"/></linearGradient>
 <mask id="${id}-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="390" height="844"><rect width="390" height="844" fill="url(#${id}-quiet)"/></mask>
 <clipPath id="${id}-bounds" clipPathUnits="userSpaceOnUse"><rect width="390" height="844"/></clipPath>
-<pattern id="${id}-grain" width="17" height="19" patternUnits="userSpaceOnUse"><path d="M2 3h.6M10 7h.8M5 15h.5M15 17h.6M14 2h.5" stroke="${palette.ink}" stroke-width=".7" stroke-linecap="round"/></pattern>
 </defs>
 <rect class="poster-base" width="390" height="844" fill="url(#${id}-base)"/>
-<g class="poster-art" clip-path="url(#${id}-bounds)">
-<g class="poster-pattern" mask="url(#${id}-mask)">${composition(info, palette, config, variation, seed)}</g>
-${grain}
-</g>
+<g class="poster-art" clip-path="url(#${id}-bounds)"><g class="poster-pattern" mask="url(#${id}-mask)">${composition(info, palette, config, variation, seed, id)}</g></g>
 <g class="poster-identity" transform="translate(28 300)">
-<rect x=".5" y=".5" width="333" height="79" rx="16" fill="${palette.backgroundA}" stroke="${palette.ink}" stroke-opacity=".18"/>
+<rect x=".5" y=".5" width="333" height="79" rx="4" fill="${palette.backgroundA}" stroke="${palette.ink}" stroke-opacity=".14"/>
 <g class="poster-glyph" transform="translate(10 12) scale(2.333333)" fill="none" stroke="${palette.accent}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="${GLYPHS[info.format]}"/></g>
-<text class="poster-number" x="76" y="55" fill="${palette.ink}" font-size="56" font-weight="650" letter-spacing="-4" font-variant-numeric="tabular-nums">${info.number}</text>
-<text class="poster-format" x="175" y="45" fill="${palette.ink}" font-size="13" font-weight="650" letter-spacing=".55">${xml(label.toUpperCase())}</text>
+<text class="poster-number" x="76" y="61" fill="${palette.ink}" font-size="56" font-weight="700" letter-spacing="-1" font-variant-numeric="tabular-nums">${info.number}</text>
+<text class="poster-format" font-family="ui-sans-serif, system-ui, sans-serif" x="175" y="45" fill="${palette.ink}" font-size="13" font-weight="500" letter-spacing=".55">${xml(label.toUpperCase())}</text>
 </g>
 </svg>`;
 }
