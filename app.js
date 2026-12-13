@@ -1,6 +1,6 @@
-import { AudioEngine } from "./audio.js?v=5.0";
-import { loadQueue, saveQueue, newQueue, windowFor, transcriptWindows, revealCount, readFlags, writeFlags } from "./feed-state.js?v=5.0";
-import { posterFor, paletteFor, IDENTITY_HEIGHT } from "./posters.js?v=5.0";
+import { AudioEngine } from "./audio.js?v=5.1";
+import { loadQueue, saveQueue, newQueue, windowFor, transcriptWindows, revealCount, readFlags, writeFlags } from "./feed-state.js?v=5.1";
+import { posterFor, paletteFor, IDENTITY_HEIGHT } from "./posters.js?v=5.1";
 
 export const AUDIO_BASE = "https://uermec.github.io/playlike-clips/clips/";
 const ICONS = {
@@ -536,7 +536,7 @@ export async function boot() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
   try {
-    const response = await fetch("./clips.json?v=5.0", { signal: controller.signal });
+    const response = await fetch("./clips.json?v=5.1", { signal: controller.signal });
     if (!response.ok) throw new Error(`Manifest request failed (${response.status})`);
     const { clips } = await response.json();
     if (!Array.isArray(clips) || clips.length !== 999 || new Set(clips.map(clip => clip.id)).size !== 999) throw new Error("Expected 999 unique clips");
