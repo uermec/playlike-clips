@@ -1,5 +1,5 @@
 const KEYS = { soundOff: "playlike.soundOff", unlocked: "playlike.audioUnlocked" };
-const GESTURES = ["pointerdown", "touchstart", "touchend", "click", "keydown", "wheel", "scroll"];
+const GESTURES = ["pointerdown", "mousedown", "pointerup", "touchend", "click", "keydown"];
 
 function localStore(windowRef) {
   try { return windowRef.localStorage; } catch { return null; }
@@ -57,8 +57,12 @@ export class AudioEngine {
     this.gesturesArmed = false;
     this.handleGesture = event => {
       if (!this.audio || this.disposed) return;
-      // Restoring the feed or following transcript lines can emit scroll events
-      // without user activation. The owner identifies those programmatic events.
+      // Scrolling is not browser user activation. On touch/pen input activation
+      // arrives at release, so don't consume the retry at pointerdown/touchstart.
+      if (!GESTURES.includes(event.type) || event.isTrusted === false) return;
+      if (event.type === "pointerdown" && event.pointerType && event.pointerType !== "mouse") return;
+      if (event.type === "pointerup" && event.pointerType === "mouse") return;
+      if (event.type === "keydown" && (event.key === "Escape" || event.ctrlKey || event.metaKey || event.altKey)) return;
       if (this.ignoreGesture(event)) return;
       this.unlockEvent = event;
       // State rendering can replace the span/SVG under the pointer before click.
@@ -103,7 +107,7 @@ export class AudioEngine {
     // An old play() completing after a swipe must never steal playback back.
     if (!this.bound.has(audio)) {
       const guard = () => {
-        if (this.audio !== audio || this.disposed || this.failed) { audio.pause(); return; }
+        if (this.audio !== audio || this.disposed || this.failed || this.blocked) { audio.pause(); return; }
         const others = new Set([...this.bound.keys(), ...this.doc.querySelectorAll("audio")]);
         for (const other of others) if (other !== audio) other.pause();
       };
@@ -131,7 +135,7 @@ export class AudioEngine {
       this.ui.ended();
     });
     bind("error", () => this.fail(audio.error));
-    if (retryArmed && !this.gestureReceived) this.armGestureListeners();
+    if (retryArmed) this.armGestureListeners();
     // A previously preloaded neighbour may already have failed before activation.
     if (audio.error) this.fail(audio.error);
   }
@@ -189,22 +193,19 @@ export class AudioEngine {
   }
 
   showBlocked() {
-    if (!this.audio || this.disposed || this.failed || this.soundOff || this.doc.visibilityState === "hidden") return;
-    if (this.gestureReceived) {
-      // Never restore the hint in this session. Keep the element and Play control
-      // in agreement so one subsequent activation really retries playback.
-      this.audio.pause();
-      this.ui.state("paused");
-      return;
-    }
-    this.blocked = true;
-    this.ui.blocked(true);
-    this.ui.state("blocked");
+    if (!this.audio || this.disposed || this.failed || this.doc.visibilityState === "hidden") return;
+    // Permission can be lost between clips or after an audio-session interruption.
+    // Set the state before pausing, so the native pause event cannot erase the hint.
+    this.blocked = !this.soundOff;
+    this.cancelAttempt();
+    this.audio.pause();
+    this.ui.blocked(this.blocked);
+    this.ui.state(this.blocked ? "blocked" : "paused");
     this.armGestureListeners();
   }
 
   armGestureListeners() {
-    if (!this.audio || this.disposed || this.gestureReceived) return;
+    if (!this.audio || this.disposed || this.failed || this.gesturesArmed) return;
     this.gesturesArmed = true;
     for (const event of GESTURES) {
       this.doc.addEventListener(event, this.handleGesture, { capture: true, passive: true });
@@ -234,7 +235,7 @@ export class AudioEngine {
       this.unlockEvent.key === "Enter" && this.unlockControl &&
       event.currentTarget === this.unlockControl;
     const pairedClick = event.type === "click" &&
-      (["pointerdown", "touchstart", "touchend"].includes(this.unlockEvent.type) || enterClick) &&
+      (["pointerdown", "mousedown", "pointerup", "touchend"].includes(this.unlockEvent.type) || enterClick) &&
       this.now() - this.unlockAt < 1000 &&
       (event.target === this.unlockEvent.target ||
         (this.unlockControl && event.currentTarget === this.unlockControl) ||
@@ -262,15 +263,37 @@ export class AudioEngine {
         resumePending = true;
         Promise.resolve(this.context.resume()).then(() => {
           resumePending = false;
-          if (active() && this.context.state !== "running") this.showBlocked();
+          if (active() && !this.soundOff && this.context.state !== "running") this.showBlocked();
         }, () => {
           resumePending = false;
-          if (active()) this.showBlocked();
+          if (active() && !this.soundOff) this.showBlocked();
         });
-      } catch { resumePending = false; this.showBlocked(); }
+      } catch { resumePending = false; if (!this.soundOff) this.showBlocked(); }
     }
+    if (!active()) return Promise.resolve();
 
     const startedAt = this.audio.currentTime;
+    let playSettled = false;
+    const graphBlocked = () => !this.soundOff && this.context && this.context.state !== "running";
+    const checkProgress = () => {
+      if (this.checkTimer !== null) this.clearTimer(this.checkTimer);
+      this.checkTimer = this.setTimer(() => {
+        this.checkTimer = null;
+        if (!active() || audio.ended) return;
+        // A slow download is not an autoplay rejection. Only a suspended graph
+        // can establish this failure before the play() promise has resolved.
+        if (!playSettled && !graphBlocked()) return;
+        if (audio.paused || audio.currentTime <= startedAt || graphBlocked()) this.showBlocked();
+        else {
+          this.audioUnlocked = true;
+          if (!this.blocked) this.ui.state("playing");
+        }
+      }, 400);
+    };
+    // Bound a suspended graph even if play() also hangs; keep a grace period for
+    // resume() to settle normally. Neither promise delays the gesture's play().
+    try { if (graphBlocked()) checkProgress(); }
+    catch (error) { this.fail(error); return Promise.resolve(); }
     let promise;
     try { promise = this.audio.play(); } catch (error) { promise = Promise.reject(error); }
     return Promise.resolve(promise).then(() => {
@@ -278,32 +301,14 @@ export class AudioEngine {
         if (this.audio !== audio || this.disposed || this.failed) audio.pause();
         return;
       }
-      if (this.context && this.context.state !== "running" && (!this.gestureReceived || !resumePending)) {
-        this.showBlocked();
-      }
-      // Low Power Mode can resolve play() without starting the media clock.
-      // This detects lack of progress, not audibility: the browser cannot measure
-      // speaker output, the device volume, or an incorrectly configured CORS host.
-      this.checkTimer = this.setTimer(() => {
-        this.checkTimer = null;
-        if (!active() || this.audio.ended) return;
-        if (this.audio.paused || this.audio.currentTime <= startedAt) {
-          this.showBlocked();
-          if (this.gestureReceived || this.soundOff) this.pause();
-        } else if (!this.context || this.context.state === "running" || this.soundOff) {
-          this.audioUnlocked = true;
-          if (!this.blocked) this.ui.state("playing");
-        } else this.showBlocked();
-      }, 400);
+      playSettled = true;
+      if (graphBlocked() && !resumePending) this.showBlocked();
+      if (active()) checkProgress();
     }, error => {
       if (!active() || error?.name === "AbortError") return;
       if (error?.name === "NotAllowedError") {
         // Normal browser autoplay policy; deliberately not a console error.
         this.showBlocked();
-        // Some browsers restrict even muted audio-only autoplay. Retry on the
-        // first gesture without showing a sound hint or overriding saved mute.
-        if (this.soundOff && !this.gestureReceived) this.armGestureListeners();
-        if (this.gestureReceived || this.soundOff) this.ui.state("paused");
       } else this.fail(error);
     }).catch(error => { if (active()) this.fail(error); });
   }
@@ -391,4 +396,3 @@ export class AudioEngine {
     }
   }
 }
-
