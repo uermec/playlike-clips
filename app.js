@@ -1,6 +1,6 @@
-import { AudioEngine } from "./audio.js?v=4.2";
-import { loadQueue, saveQueue, newQueue, windowFor, transcriptWindows, revealCount, readFlags, writeFlags } from "./feed-state.js?v=4.2";
-import { posterFor, paletteFor, IDENTITY_HEIGHT } from "./posters.js?v=4.2";
+import { AudioEngine } from "./audio.js?v=5.0";
+import { loadQueue, saveQueue, newQueue, windowFor, transcriptWindows, revealCount, readFlags, writeFlags } from "./feed-state.js?v=5.0";
+import { posterFor, paletteFor, IDENTITY_HEIGHT } from "./posters.js?v=5.0";
 
 export const AUDIO_BASE = "https://uermec.github.io/playlike-clips/clips/";
 const ICONS = {
@@ -46,6 +46,8 @@ export class FeedPlayer {
       ignoreGesture: event => event.type === "scroll" && Date.now() < this.scrollUnlockUntil
     });
     this.app.innerHTML = `
+      <div class="desktop-brand" aria-hidden="true"><span>play<br>like</span><small>Short audio.<br>In motion.</small></div>
+      <div class="desktop-edition" aria-hidden="true">${clips.length} clips / One feed</div>
       <div class="phone-device"><div class="phone-shell"><div class="phone-island" aria-hidden="true"></div>
         <div id="feed" class="feed" tabindex="0" role="region" aria-label="Audio clips" aria-describedby="keyboard-help">
           <div class="spacer before" aria-hidden="true"></div><div class="spacer after" aria-hidden="true"></div>
@@ -79,6 +81,7 @@ export class FeedPlayer {
     });
     this.resize.observe(this.feed);
     this.visibility = () => {
+      this.app.classList.toggle("is-backgrounded", document.visibilityState === "hidden");
       if (document.visibilityState === "hidden") this.cancelAdvance();
       else if (this.activeCard && this.engine.failed) this.scheduleAdvance(this.activeCard, true);
       else if (this.activeCard?.audio.ended) this.scheduleAdvance(this.activeCard);
@@ -89,6 +92,14 @@ export class FeedPlayer {
     this.scrollWithoutUnlock(this.feed, { top: this.position * this.height, behavior: "instant" });
     this.feed.focus({ preventScroll: true });
     this.app.setAttribute("aria-busy", "false");
+    // Playback starts immediately. Refit only typography after the local display
+    // font resolves, so neither its download nor a failure can delay sound.
+    document.fonts?.load('400 16px "Playlike Condensed"').then(() => {
+      for (const card of this.cards.values()) {
+        if (!card.identity) continue;
+        card.titleFitKey = null; card.identityWidth = 0; this.layoutPoster(card);
+      }
+    }).catch(() => {});
   }
 
   scrollWithoutUnlock(target, options) {
@@ -276,6 +287,7 @@ export class FeedPlayer {
     card.section.style.setProperty("--label-height", `${headingBottom + 20}px`);
     const sx = width / 390, sy = visibleHeight / 844;
     if (!sx || !sy) return;
+    card.section.style.setProperty("--poster-aspect", String(sx / sy));
     const bottom = visibleHeight - 12 - hintHeight;
     const top = headingBottom + 12;
     const scale = Math.min(1, Math.max(.25, (bottom - top) / (IDENTITY_HEIGHT * sx)));
@@ -418,6 +430,7 @@ export class FeedPlayer {
         const statuses = { starting: "Loading audio…", playing: "Playing", blocked: "Ready", paused: "Paused", ended: "Finished", unavailable: "Clip unavailable" };
         card.status.textContent = statuses[state] ?? "";
         card.section.classList.toggle("is-paused", state === "paused" || state === "ended");
+        card.section.classList.toggle("is-playing", state === "playing");
         card.play.setAttribute("aria-label", state === "playing" ? "Pause clip" : state === "ended" ? "Replay clip" : "Play clip");
         card.play.setAttribute("aria-pressed", String(state === "playing"));
         if (this.activeCard === card) {
@@ -523,7 +536,7 @@ export async function boot() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
   try {
-    const response = await fetch("./clips.json?v=4.2", { signal: controller.signal });
+    const response = await fetch("./clips.json?v=5.0", { signal: controller.signal });
     if (!response.ok) throw new Error(`Manifest request failed (${response.status})`);
     const { clips } = await response.json();
     if (!Array.isArray(clips) || clips.length !== 999 || new Set(clips.map(clip => clip.id)).size !== 999) throw new Error("Expected 999 unique clips");
